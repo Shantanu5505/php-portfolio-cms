@@ -1,0 +1,15 @@
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+*.log
+
+# User-uploaded media (preserve directory structure & .htaccess)
+uploads/*/*
+!uploads/*/.gitkeep
+!uploads/.htaccess
+
+# Environment & local secrets
+.env
+.env.*

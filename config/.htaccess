@@ -1,0 +1,4 @@
+# Deny direct web access to config files
+<FilesMatch ".*">
+    Require all denied
+</FilesMatch>
