@@ -171,11 +171,12 @@ function extract_pdf_text_pure_php(string $filePath): string
     }
 
     $chunks = [];
+    $tounicodeMap = [];
+    $textStreams = [];
     $len = strlen($raw);
     $pos = 0;
 
     while (($sPos = strpos($raw, 'stream', $pos)) !== false) {
-        // Ensure token boundary before "stream" (e.g. ">>stream" or whitespace + "stream")
         $lineStart = $sPos + 6;
         if ($lineStart >= $len) {
             break;
@@ -198,13 +199,11 @@ function extract_pdf_text_pure_php(string $filePath): string
         $pos = $ePos + 9;
 
         $streamLen = $ePos - $dataStart;
-        // Trim trailing EOL before endstream
         $stream = rtrim(substr($raw, $dataStart, $streamLen), "\r\n");
         if ($stream === '' || strlen($stream) > 4194304) {
             continue;
         }
 
-        // Skip obvious image/binary objects by scanning dictionary just before 'stream'
         $dictLookback = substr($raw, max(0, $sPos - 280), min(280, $sPos));
         if (preg_match('#/Subtype\s*/Image\b#i', $dictLookback)) {
             continue;
@@ -215,17 +214,23 @@ function extract_pdf_text_pure_php(string $filePath): string
             $decoded = @gzinflate($stream);
         }
         if ($decoded === false && strlen($stream) > 2) {
-            // Raw zlib/deflate stream offset fallback
             $decoded = @gzinflate(substr($stream, 2));
         }
         if ($decoded === false) {
             $decoded = $stream;
         }
 
-        if (strpos($decoded, 'BT') === false || (strpos($decoded, 'Tj') === false && strpos($decoded, 'TJ') === false)) {
+        if (strpos($decoded, 'beginbfchar') !== false || strpos($decoded, 'beginbfrange') !== false) {
+            parse_pdf_tounicode_stream($decoded, $tounicodeMap);
             continue;
         }
 
+        if (strpos($decoded, 'BT') !== false && (strpos($decoded, 'Tj') !== false || strpos($decoded, 'TJ') !== false)) {
+            $textStreams[] = $decoded;
+        }
+    }
+
+    foreach ($textStreams as $decoded) {
         if (preg_match_all('/BT(.*?)ET/s', $decoded, $btBlocks)) {
             foreach ($btBlocks[1] as $block) {
                 $line = '';
@@ -238,14 +243,14 @@ function extract_pdf_text_pure_php(string $filePath): string
                                     if ($part[1] !== '') {
                                         $line .= unescape_pdf_string($part[1]);
                                     } elseif (!empty($part[2])) {
-                                        $line .= decode_pdf_hex_string($part[2]);
+                                        $line .= decode_pdf_hex_string($part[2], $tounicodeMap);
                                     }
                                 }
                             }
                         } elseif (isset($op[2]) && $op[2] !== '') {
                             $line .= unescape_pdf_string($op[2]);
                         } elseif (!empty($op[3])) {
-                            $line .= decode_pdf_hex_string($op[3]);
+                            $line .= decode_pdf_hex_string($op[3], $tounicodeMap);
                         } elseif (isset($op[4]) && $op[4] !== '') {
                             $dy = (float)($op[5] ?? 0);
                             if (abs($dy) > 1.0 && trim($line) !== '') {
@@ -272,11 +277,87 @@ function extract_pdf_text_pure_php(string $filePath): string
     return implode("\n", $chunks);
 }
 
-function decode_pdf_hex_string(string $hex): string
+/**
+ * Parse PDF CMap beginbfchar & beginbfrange entries into a hex-glyph -> UTF-8 lookup table.
+ */
+function parse_pdf_tounicode_stream(string $cmap, array &$map): void
+{
+    if (preg_match_all('/beginbfchar(.*?)endbfchar/s', $cmap, $blocks)) {
+        foreach ($blocks[1] as $blk) {
+            if (preg_match_all('/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/', $blk, $pairs, PREG_SET_ORDER)) {
+                foreach ($pairs as $p) {
+                    $src = strtoupper($p[1]);
+                    $dst = hex_utf16be_to_utf8($p[2]);
+                    if ($dst !== '') {
+                        $map[$src] = $dst;
+                    }
+                }
+            }
+        }
+    }
+    if (preg_match_all('/beginbfrange(.*?)endbfrange/s', $cmap, $rBlocks)) {
+        foreach ($rBlocks[1] as $blk) {
+            if (preg_match_all('/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/', $blk, $ranges, PREG_SET_ORDER)) {
+                foreach ($ranges as $r) {
+                    $start = (int)hexdec($r[1]);
+                    $end   = (int)hexdec($r[2]);
+                    $dst   = (int)hexdec($r[3]);
+                    $hexLen = strlen($r[1]);
+                    if ($end - $start > 512) {
+                        continue;
+                    }
+                    for ($c = $start; $c <= $end; $c++) {
+                        $k = strtoupper(str_pad(dechex($c), $hexLen, '0', STR_PAD_LEFT));
+                        $u = $dst + ($c - $start);
+                        $map[$k] = function_exists('mb_chr') ? (string)mb_chr($u, 'UTF-8') : (string)json_decode('"\u' . str_pad(dechex($u), 4, '0', STR_PAD_LEFT) . '"');
+                    }
+                }
+            }
+        }
+    }
+}
+
+function hex_utf16be_to_utf8(string $hex): string
 {
     $hex = preg_replace('/\s+/', '', $hex);
+    if ($hex === '' || (strlen($hex) % 2) === 1) {
+        return '';
+    }
+    $bin = @hex2bin($hex);
+    if ($bin === false || $bin === '') {
+        return '';
+    }
+    if (strlen($bin) === 1) {
+        return preg_replace('/[^\x20-\x7E]/', '', $bin) ?: '';
+    }
+    if (function_exists('mb_convert_encoding')) {
+        $utf8 = @mb_convert_encoding($bin, 'UTF-8', 'UTF-16BE');
+        return is_string($utf8) ? $utf8 : '';
+    }
+    return '';
+}
+
+function decode_pdf_hex_string(string $hex, array $tounicodeMap = []): string
+{
+    $hex = strtoupper((string)preg_replace('/\s+/', '', $hex));
     if ($hex === '') {
         return '';
+    }
+    if (!empty($tounicodeMap)) {
+        $out = '';
+        $step = (strlen($hex) >= 4 && isset($tounicodeMap[substr($hex, 0, 4)])) ? 4 : 2;
+        $n = strlen($hex);
+        for ($i = 0; $i + $step <= $n; $i += $step) {
+            $tok = substr($hex, $i, $step);
+            if (isset($tounicodeMap[$tok])) {
+                $out .= $tounicodeMap[$tok];
+            } elseif ($step === 4 && isset($tounicodeMap[substr($tok, 2, 2)])) {
+                $out .= $tounicodeMap[substr($tok, 2, 2)];
+            }
+        }
+        if (trim($out) !== '') {
+            return $out;
+        }
     }
     if ((strlen($hex) % 2) === 1) {
         $hex .= '0';
@@ -289,7 +370,6 @@ function decode_pdf_hex_string(string $hex): string
         $utf8 = function_exists('mb_convert_encoding') ? @mb_convert_encoding(substr($bin, 2), 'UTF-8', 'UTF-16BE') : '';
         return is_string($utf8) ? $utf8 : '';
     }
-    // Heuristic for single-byte printable text vs CID glyph IDs
     $clean = preg_replace('/[^\x20-\x7E\r\n\t]/', '', $bin);
     return is_string($clean) ? $clean : '';
 }
@@ -303,10 +383,14 @@ function unescape_pdf_string(string $s): string
 function normalize_resume_text(string $text): string
 {
     $text = str_replace(["\r\n", "\r"], "\n", $text);
+    // Split flattened PDF lines before AND after uppercase resume section headings so sections spread cleanly
+    $upperHeadings = 'PROFESSIONAL\s+SUMMARY|CAREER\s+OBJECTIVE|TECHNICAL\s+SKILLS|CORE\s+COMPETENCIES|WORK\s+EXPERIENCE|PROFESSIONAL\s+EXPERIENCE|INTERNSHIP\s+EXPERIENCE|KEY\s+PROJECTS|ACADEMIC\s+PROJECTS|FEATURED\s+PROJECTS|SELECTED\s+PROJECTS|ACADEMIC\s+BACKGROUND|ACADEMIC\s+QUALIFICATIONS|LICENSES\s+AND\s+CERTIFICATIONS|SUMMARY|OBJECTIVE|ABOUT\s+ME|SKILLS|EXPERIENCE|INTERNSHIPS|PROJECTS|EDUCATION|CERTIFICATIONS|CERTIFICATES|ACHIEVEMENTS|AWARDS';
+    $text = (string)preg_replace('/(?<=[^\n])\s+(?=(?:' . $upperHeadings . ')\b\s*[:\-|]?)/', "\n", $text);
+    $text = (string)preg_replace('/^([ \t]*(?:' . $upperHeadings . '))\s*[:\-|]?\s+(.+)$/m', "$1\n$2", $text);
+
     $lines = explode("\n", $text);
     $cleaned = [];
     foreach ($lines as $line) {
-        // Collapse excessive spaces from pdftotext -layout while preserving separation
         $line = preg_replace('/[ \t]{2,}/', '  ', trim($line));
         $cleaned[] = $line;
     }

@@ -133,10 +133,14 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 84px;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 body.mf-body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: clip;
   background-color: var(--bg);
   color: var(--text);
   font-family: 'Geist', 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -3054,7 +3058,7 @@ body.mf-body::before {
 /* Hero Aurora Layers (Anim 01) */
 .mf-hero-aurora {
   position: absolute;
-  inset: -15% -10% -10% -10%;
+  inset: 0;
   pointer-events: none;
   z-index: 0;
   overflow: hidden;
@@ -3790,4 +3794,169 @@ textarea:focus-visible {
     animation: none !important;
   }
   .mf-agent-bg { display: none !important; }
+}
+
+/* ==========================================================================
+   FLAT BIOGRAPHY LAYOUT (NO TREE) & MOBILE RESPONSIVE HARDENING
+   ========================================================================== */
+.mf-bio-plain {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.mf-bio-plain-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.mf-bio-tag {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+}
+.mf-bio-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mf-bio-block {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+.mf-bio-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.mf-bio-block-title {
+  font-family: 'Geist Mono', monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+.mf-bio-block-meta {
+  font-size: 0.74rem;
+  color: var(--faint);
+}
+.mf-bio-block-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.mf-section {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+@media (max-width: 680px) {
+  .mf-container {
+    padding: 0 16px;
+    width: 100%;
+  }
+  .mf-header-inner {
+    padding: 8px 12px;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .mf-brand {
+    min-width: 0;
+    gap: 8px;
+    font-size: 0.86rem;
+  }
+  .mf-brand-mark {
+    width: 30px;
+    height: 30px;
+    font-size: 0.8rem;
+    flex-shrink: 0;
+  }
+  .mf-brand > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 110px;
+  }
+  .mf-top-controls {
+    gap: 5px;
+    min-width: 0;
+  }
+  .mf-live-clock {
+    display: none;
+  }
+  .mf-icon-btn {
+    padding: 6px 9px;
+    font-size: 0.74rem;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .mf-hero-v2,
+  .mf-hero-showcase {
+    padding-top: 28px;
+    padding-bottom: 42px;
+  }
+  .mf-hero-title {
+    font-size: clamp(1.85rem, 8.5vw, 2.5rem);
+    word-break: break-word;
+  }
+  .mf-hero-v2-actions,
+  .mf-stack-btns,
+  .mf-ticket-actions {
+    gap: 8px;
+  }
+  .mf-laptop-stage {
+    max-width: 260px;
+    margin: 8px auto;
+  }
+  .mf-orbit-ring {
+    width: 210px;
+    height: 210px;
+  }
+  .mf-skill-workflow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .mf-wf-chain {
+    width: 100%;
+    gap: 5px;
+  }
+  .mf-wf-edge {
+    width: 12px;
+  }
+  .mf-ticket {
+    border-radius: 16px;
+  }
+  .mf-ticket-body {
+    padding: 16px;
+  }
+  .mf-floating-ai-wrap {
+    left: 12px;
+    bottom: 12px;
+  }
+  .mf-agent-panel {
+    width: min(296px, calc(100vw - 24px));
+  }
+  .mf-back-top {
+    right: 12px;
+    bottom: 12px;
+  }
+  .mf-spotlight {
+    display: none;
+  }
 }

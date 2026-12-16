@@ -154,7 +154,24 @@ function initDropzones() {
           fd.append('image', uploadFile);
 
           const res = await fetch(processEndpoint, { method: 'POST', body: fd });
-          const data = await res.json();
+          let data = await res.json().catch(() => ({ ok: false }));
+
+          // Browser Canvas fallback when shared hosting lacks Python/ONNX or GD fails
+          if (!data.ok && effectiveMode === 'remove_bg') {
+            try {
+              const cutoutBlob = await canvasRemoveBackgroundFallback(uploadFile);
+              if (cutoutBlob) {
+                const fdCut = new FormData();
+                fdCut.append('csrf_token', csrfToken);
+                fdCut.append('mode', 'save_cutout');
+                fdCut.append('subdir', processSubdir);
+                fdCut.append('image', new File([cutoutBlob], 'cutout.png', { type: 'image/png' }));
+                const rCut = await fetch(processEndpoint, { method: 'POST', body: fdCut });
+                data = await rCut.json().catch(() => ({ ok: false }));
+              }
+            } catch (_) {}
+          }
+
           if (data.ok && data.url) {
             if (processedInputName) {
               const hiddenEl = document.querySelector(`input[name="${processedInputName}"]`);
@@ -547,4 +564,88 @@ function initBioNodesBuilder() {
   });
 
   updateBadges();
+}
+
+async function canvasRemoveBackgroundFallback(file) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      const maxDim = 900;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+
+      const corners = [0, (w - 1) * 4, ((h - 1) * w) * 4, (h * w - 1) * 4, (Math.floor(w / 2)) * 4];
+      const refs = corners.map((o) => [d[o], d[o + 1], d[o + 2]]);
+      const tolSq = 44 * 44;
+
+      const visited = new Uint8Array(w * h);
+      const bg = new Uint8Array(w * h);
+      const q = [];
+      const pushIfBg = (x, y) => {
+        const idx = y * w + x;
+        if (visited[idx]) return;
+        visited[idx] = 1;
+        const o = idx * 4;
+        const r = d[o], g = d[o + 1], b = d[o + 2], a = d[o + 3];
+        if (a < 25 || refs.some(([rr, rg, rb]) => (r - rr) ** 2 + (g - rg) ** 2 + (b - rb) ** 2 <= tolSq)) {
+          bg[idx] = 1;
+          q.push(idx);
+        }
+      };
+      for (let x = 0; x < w; x++) { pushIfBg(x, 0); pushIfBg(x, h - 1); }
+      for (let y = 0; y < h; y++) { pushIfBg(0, y); pushIfBg(w - 1, y); }
+
+      let head = 0;
+      while (head < q.length) {
+        const cur = q[head++];
+        const cx = cur % w, cy = (cur / w) | 0;
+        const co = cur * 4;
+        const cr = d[co], cg = d[co + 1], cb = d[co + 2];
+        const nbrs = [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]];
+        for (let k = 0; k < 4; k++) {
+          const nx = nbrs[k][0], ny = nbrs[k][1];
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          if (visited[nIdx]) continue;
+          visited[nIdx] = 1;
+          const no = nIdx * 4;
+          const nr = d[no], ng = d[no + 1], nb = d[no + 2];
+          const nearRef = refs.some(([rr, rg, rb]) => (nr - rr) ** 2 + (ng - rg) ** 2 + (nb - rb) ** 2 <= tolSq);
+          const nearNbr = (nr - cr) ** 2 + (ng - cg) ** 2 + (nb - cb) ** 2 <= (24 * 24);
+          if (nearRef || nearNbr) {
+            bg[nIdx] = 1;
+            q.push(nIdx);
+          }
+        }
+      }
+
+      for (let i = 0; i < w * h; i++) {
+        if (bg[i]) {
+          d[i * 4 + 3] = 0;
+        } else {
+          const x = i % w, y = (i / w) | 0;
+          if ((x > 0 && bg[i - 1]) || (x + 1 < w && bg[i + 1]) || (y > 0 && bg[i - w]) || (y + 1 < h && bg[i + w])) {
+            d[i * 4 + 3] = Math.min(d[i * 4 + 3], 170);
+          }
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      resolve(null);
+    };
+    img.src = objUrl;
+  });
 }

@@ -29,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($step === 'extract') {
         try {
             $pastedText = trim((string)($_POST['pasted_resume_text'] ?? ''));
+            $browserText = trim((string)($_POST['browser_extracted_text'] ?? ''));
 
             if (!empty($_FILES['resume_file']['name'])) {
                 $up = handle_file_upload($_FILES['resume_file'], 'resume', 'resume', 10485760);
@@ -42,13 +43,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $ext = $up['ext'] ?? 'pdf';
 
                 $res = extract_resume_text($fullPath, $ext);
-                if (!$res['ok']) {
+                $phpText = $res['ok'] ? (string)$res['text'] : '';
+
+                // On shared hosting (no pdftotext CLI), prefer Y-ordered PDF.js text when richer
+                if ($ext === 'pdf' && $browserText !== '' && (trim($phpText) === '' || substr_count($browserText, "\n") > substr_count($phpText, "\n") || ($res['method'] ?? '') !== 'pdftotext')) {
+                    $rawExtractedText = normalize_resume_text($browserText);
+                    $extractMethod = 'pdfjs+php';
+                } elseif ($res['ok'] && trim($phpText) !== '') {
+                    $rawExtractedText = $phpText;
+                    $extractMethod = (string)($res['method'] ?? $ext);
+                } else {
                     set_flash('error', $res['error'] ?? 'Could not extract text from resume.');
                     header('Location: ' . app_url('admin/resume_import.php'));
                     exit;
                 }
-                $rawExtractedText = (string)$res['text'];
-                $extractMethod = (string)($res['method'] ?? $ext);
                 $parsed = parse_resume_text($rawExtractedText);
             } elseif ($pastedText !== '') {
                 $rawExtractedText = normalize_resume_text($pastedText);
@@ -133,12 +141,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $eduSummary = trim($e0['degree'] . (!empty($e0['branch']) ? ' in ' . $e0['branch'] : '') . ' — ' . $e0['institution']);
                 }
 
+                $newBioNodes = [];
+                if ($summary !== '') {
+                    $newBioNodes[] = ['title' => 'About Overview', 'tag' => trim((string)($_POST['title'] ?? 'Developer')), 'items' => [$summary]];
+                }
+                if ($eduSummary !== '') {
+                    $newBioNodes[] = ['title' => 'Academic Track', 'tag' => (string)($eduJson[0]['academic_year'] ?? ''), 'items' => [$eduSummary]];
+                }
+                if ($achievements !== '') {
+                    $newBioNodes[] = ['title' => 'Highlights & Focus', 'tag' => 'Milestones', 'items' => array_values(array_filter(array_map('trim', preg_split('/\r?\n/', $achievements) ?: [])))];
+                }
                 $pdo->prepare(
-                    'UPDATE about SET description = ?, education_summary = ?, achievements = ? WHERE id = ? AND user_id = ?'
+                    'UPDATE about SET description = ?, education_summary = ?, achievements = ?, bio_nodes = ? WHERE id = ? AND user_id = ?'
                 )->execute([
                     $summary !== '' ? $summary : ($about['description'] ?? ''),
                     $eduSummary,
                     $achievements !== '' ? $achievements : ($about['achievements'] ?? ''),
+                    !empty($newBioNodes) ? json_encode($newBioNodes, JSON_UNESCAPED_UNICODE) : null,
                     (int)$about['id'],
                     $uid,
                 ]);
@@ -387,18 +406,20 @@ require_once __DIR__ . '/includes/layout_start.php';
     Upload your resume (PDF, DOCX, or TXT) or paste resume text below. The CMS automatically extracts your name, role, summary, skills, work experience, projects, education, certifications, email, phone, and social links so you can review and apply them in one click.
   </p>
 
-  <form method="POST" enctype="multipart/form-data">
+  <form method="POST" enctype="multipart/form-data" id="resumeExtractForm">
     <?= csrf_field() ?>
     <input type="hidden" name="step" value="extract">
+    <input type="hidden" name="browser_extracted_text" id="browserExtractedText" value="">
 
     <div class="grid-2">
       <div class="form-group">
         <label>Upload Resume File (Drag &amp; Drop)</label>
         <div class="dropzone" data-dropzone>
-          <input type="file" name="resume_file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">
+          <input type="file" name="resume_file" id="resumeFileInput" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">
           <div class="dropzone-label"><strong>Drag &amp; drop PDF / DOCX / TXT</strong> or click to browse (max 10 MB)</div>
         </div>
         <div class="preview-strip" data-preview></div>
+        <p id="pdfClientStatus" class="form-hint" style="margin-top:6px;display:none;"></p>
       </div>
 
       <div class="form-group">
@@ -543,3 +564,91 @@ require_once __DIR__ . '/includes/layout_start.php';
 <?php endif; ?>
 
 <?php require_once __DIR__ . '/includes/layout_end.php'; ?>
+<script>
+(function () {
+  var fileInput = document.getElementById('resumeFileInput');
+  var hiddenBox = document.getElementById('browserExtractedText');
+  var statusEl = document.getElementById('pdfClientStatus');
+  if (!fileInput || !hiddenBox) return;
+
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+      s.onload = function () {
+        if (window.pdfjsLib) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+          resolve(window.pdfjsLib);
+        } else {
+          reject(new Error('pdfjs missing'));
+        }
+      };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function extractPdfLinesInBrowser(file) {
+    var lib = await loadPdfJs();
+    var buf = await file.arrayBuffer();
+    var pdf = await lib.getDocument({ data: buf }).promise;
+    var pagesOut = [];
+    for (var p = 1; p <= pdf.numPages; p++) {
+      var page = await pdf.getPage(p);
+      var tc = await page.getTextContent();
+      var rows = [];
+      var rowMap = new Map();
+      tc.items.forEach(function (it) {
+        var str = (it.str || '').trim();
+        if (!str) return;
+        var y = Math.round((it.transform[5] || 0) / 4) * 4;
+        var x = it.transform[4] || 0;
+        if (!rowMap.has(y)) rowMap.set(y, []);
+        rowMap.get(y).push({ x: x, str: str });
+      });
+      Array.from(rowMap.keys()).sort(function (a, b) { return b - a; }).forEach(function (yKey) {
+        var parts = rowMap.get(yKey).sort(function (a, b) { return a.x - b.x; }).map(function (it) { return it.str; });
+        rows.push(parts.join(' '));
+      });
+      pagesOut.push(rows.join('\n'));
+    }
+    return pagesOut.join('\n\n');
+  }
+
+  async function handlePdfFile(f) {
+    hiddenBox.value = '';
+    if (!f || !/\.pdf$/i.test(f.name)) {
+      if (statusEl) statusEl.style.display = 'none';
+      return;
+    }
+    if (statusEl) {
+      statusEl.style.display = 'block';
+      statusEl.textContent = 'Reading multi-line PDF layout...';
+    }
+    try {
+      var txt = await extractPdfLinesInBrowser(f);
+      if (txt && txt.trim()) {
+        hiddenBox.value = txt.trim();
+        if (statusEl) statusEl.textContent = 'Ready: multi-line layout extracted cleanly from PDF (' + txt.split(/\r?\n/).length + ' lines). Click Extract Data!';
+      } else if (statusEl) {
+        statusEl.style.display = 'none';
+      }
+    } catch (_) {
+      if (statusEl) statusEl.style.display = 'none';
+    }
+  }
+
+  fileInput.addEventListener('change', function () {
+    handlePdfFile(fileInput.files && fileInput.files[0]);
+  });
+  var dz = fileInput.closest('[data-dropzone]');
+  if (dz) {
+    dz.addEventListener('drop', function (e) {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handlePdfFile(e.dataTransfer.files[0]);
+      }
+    });
+  }
+})();
+</script>

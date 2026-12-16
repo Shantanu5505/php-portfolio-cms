@@ -438,3 +438,71 @@ function mf_what_expertise_cards(array $skills, array $typingRoles): array
 
     return $cards;
 }
+
+/**
+ * Sort experiences from bottom-to-top chronologically (latest/Present first at top, oldest at bottom).
+ * Falls back to reversing DB display order when explicit year/month ranges aren't present.
+ *
+ * @param array<int, array<string, mixed>> $experiences
+ * @return array<int, array<string, mixed>>
+ */
+function mf_sort_experiences_bottom_to_top(array $experiences): array
+{
+    if (count($experiences) <= 1) {
+        return $experiences;
+    }
+
+    $monthMap = [
+        'jan' => 1, 'january' => 1, 'feb' => 2, 'february' => 2, 'mar' => 3, 'march' => 3,
+        'apr' => 4, 'april' => 4, 'may' => 5, 'jun' => 6, 'june' => 6, 'jul' => 7, 'july' => 7,
+        'aug' => 8, 'august' => 8, 'sep' => 9, 'sept' => 9, 'september' => 9,
+        'oct' => 10, 'october' => 10, 'nov' => 11, 'november' => 11, 'dec' => 12, 'december' => 12,
+    ];
+
+    $scoreDuration = static function (array $exp, int $origIdx) use ($monthMap): array {
+        $dur = strtolower(trim((string)($exp['duration'] ?? '')));
+        $isPresent = (bool)preg_match('/\b(present|current|now|ongoing|till\s*date)\b/i', $dur);
+        $maxYm = 0;
+        $minYm = PHP_INT_MAX;
+
+        if (preg_match_all('/(?:([a-z]{3,9})\s*[\.,\-]*\s*)?(20\d{2}|19\d{2})/i', $dur, $m, PREG_SET_ORDER)) {
+            foreach ($m as $hit) {
+                $yr = (int)$hit[2];
+                $moStr = strtolower(trim((string)($hit[1] ?? '')));
+                $mo = $monthMap[$moStr] ?? 12;
+                $ym = ($yr * 100) + $mo;
+                if ($ym > $maxYm) {
+                    $maxYm = $ym;
+                }
+                if ($ym < $minYm) {
+                    $minYm = $ym;
+                }
+            }
+        }
+        if ($minYm === PHP_INT_MAX) {
+            $minYm = 0;
+        }
+        if ($isPresent) {
+            $maxYm = 999900 + (int)($maxYm > 0 ? ($maxYm % 10000) : 0);
+        }
+        return [$maxYm, $minYm, $origIdx];
+    };
+
+    $indexed = [];
+    foreach (array_values($experiences) as $idx => $exp) {
+        [$score, $startScore, $origIdx] = $scoreDuration($exp, $idx);
+        $indexed[] = ['score' => $score, 'start' => $startScore, 'idx' => $origIdx, 'row' => $exp];
+    }
+
+    usort($indexed, static function (array $a, array $b): int {
+        if ($a['score'] !== $b['score']) {
+            return $b['score'] <=> $a['score'];
+        }
+        if ($a['start'] !== $b['start']) {
+            return $b['start'] <=> $a['start'];
+        }
+        return $b['idx'] <=> $a['idx'];
+    });
+
+    return array_column($indexed, 'row');
+}

@@ -504,6 +504,7 @@ $portraitImg = !empty($hero['profile_image']) ? $hero['profile_image'] : 'assets
 
 <!-- 03. EXPERIENCE TIMELINE ("My professional journey." - ANIMATED & EXPANDABLE) -->
 <?php if (!empty($experiences)): ?>
+<?php $displayExperiences = mf_sort_experiences_bottom_to_top($experiences); ?>
 <section id="experience" class="mf-section mf-reveal">
   <div class="mf-container">
     <div class="mf-journey-shell">
@@ -528,7 +529,7 @@ $portraitImg = !empty($hero['profile_image']) ? $hero['profile_image'] : 'assets
       </div>
 
       <div class="mf-journey-vlist">
-        <?php foreach ($experiences as $eIdx => $exp): ?>
+        <?php foreach ($displayExperiences as $eIdx => $exp): ?>
           <?php $expBoxId = 'mfExpExtra' . (int)($exp['id'] ?? $eIdx); ?>
           <article class="mf-journey-vrow mf-reveal">
             <div class="mf-j-left">
@@ -642,11 +643,10 @@ while (count($orbitSkills) < 4) {
           </svg>
         </div>
 
-        <!-- Right Stacked Cards 01 & 02 -->
+        <!-- Right Stacked Cards -->
         <div class="mf-stack-right-col">
           <?php for ($bi = 0; $bi < 2; $bi++): $bk = $bentoBuckets[$bi]; ?>
             <div class="mf-bento-card" data-bento-cat="<?= e($bk['key']) ?>">
-              <div class="mf-bento-num"><?= e($bk['num']) ?></div>
               <div class="mf-bento-content">
                 <div class="mf-bento-head">
                   <h3 class="mf-bento-title"><?= e($bk['title']) ?></h3>
@@ -663,11 +663,10 @@ while (count($orbitSkills) < 4) {
         </div>
       </div>
 
-      <!-- Bottom 3-Column Bento Cards 03, 04, 05 -->
+      <!-- Bottom 3-Column Bento Cards -->
       <div class="mf-stack-bottom-row">
         <?php for ($bi = 2; $bi < 5; $bi++): $bk = $bentoBuckets[$bi]; ?>
           <div class="mf-bento-card" data-bento-cat="<?= e($bk['key']) ?>">
-            <div class="mf-bento-num"><?= e($bk['num']) ?></div>
             <div class="mf-bento-content">
               <div class="mf-bento-head">
                 <h3 class="mf-bento-title"><?= e($bk['title']) ?></h3>
@@ -940,7 +939,6 @@ while (count($orbitSkills) < 4) {
                 <br><span style="opacity:0.8;"><?= e($techArr[0]) ?></span>
               <?php endif; ?>
             </div>
-            <?= mf_barcode_svg((int)$proj['id'], (string)$proj['title']) ?>
           </div>
         </article>
       <?php endforeach; ?>
@@ -1014,34 +1012,32 @@ while (count($orbitSkills) < 4) {
             }
         }
         ?>
-        <div class="mf-bio-tree" aria-label="Dynamic Biography Hierarchy">
-          <div class="mf-bio-root">
-            <span>&#127795;</span>
-            <span><?= e($ownerName) ?></span>
+        <div class="mf-bio-plain" aria-label="Biography and Focus">
+          <div class="mf-bio-plain-head">
+            <h3 style="margin:0;font-size:1.18rem;font-weight:700;"><?= e($ownerName) ?></h3>
             <?php if (!empty($about['headline_highlight'])): ?>
-              <span style="font-size:0.74rem;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.2);"><?= e($about['headline_highlight']) ?></span>
+              <span class="mf-bio-tag"><?= e($about['headline_highlight']) ?></span>
             <?php endif; ?>
           </div>
 
-          <div class="mf-bio-branches">
+          <div class="mf-bio-blocks">
             <?php foreach ($bioNodes as $nIdx => $node): ?>
               <?php
-              $nNum = str_pad((string)($nIdx + 1), 2, '0', STR_PAD_LEFT);
               $nItems = is_array($node['items'] ?? null) ? $node['items'] : [];
               ?>
-              <div class="mf-bio-branch">
-                <div class="mf-bio-branch-head">
-                  <span class="mf-bio-branch-title"><?= e($nNum) ?> / <?= e($node['title'] ?? ('Section ' . $nNum)) ?></span>
+              <div class="mf-bio-block">
+                <div class="mf-bio-block-head">
+                  <span class="mf-bio-block-title"><?= e($node['title'] ?? 'Overview') ?></span>
                   <?php if (!empty($node['tag'])): ?>
-                    <span style="font-size:0.74rem;color:var(--faint);"><?= e($node['tag']) ?></span>
+                    <span class="mf-bio-block-meta"><?= e($node['tag']) ?></span>
                   <?php endif; ?>
                 </div>
                 <?php if (!empty($nItems)): ?>
-                  <ul class="mf-bio-leaves">
+                  <div class="mf-bio-block-body">
                     <?php foreach ($nItems as $leafTxt): ?>
-                      <li class="mf-bio-leaf"><?= e($leafTxt) ?></li>
+                      <p style="margin:0;"><?= e($leafTxt) ?></p>
                     <?php endforeach; ?>
-                  </ul>
+                  </div>
                 <?php endif; ?>
               </div>
             <?php endforeach; ?>
