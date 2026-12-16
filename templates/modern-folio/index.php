@@ -496,16 +496,6 @@ if ($bioGoalText === '' || strlen($bioGoalText) < 18) {
       <div class="mf-bio-photo-col">
         <div class="mf-bio-photo-frame">
           <div class="mf-bio-photo-glow" aria-hidden="true"></div>
-          <svg class="mf-bio-orbit" viewBox="0 0 280 280" fill="none" aria-hidden="true">
-            <ellipse cx="140" cy="150" rx="126" ry="52" stroke="url(#bioOrbitGrad)" stroke-width="1.8" transform="rotate(-14 140 150)"/>
-            <defs>
-              <linearGradient id="bioOrbitGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.9"/>
-                <stop offset="55%" stop-color="#22D3EE" stop-opacity="0.75"/>
-                <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.2"/>
-              </linearGradient>
-            </defs>
-          </svg>
           <?php if (!empty($aboutImg)): ?>
             <img src="<?= e(asset_url($aboutImg)) ?>" alt="<?= e($ownerName) ?>" class="mf-bio-portrait">
           <?php endif; ?>

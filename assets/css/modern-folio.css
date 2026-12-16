@@ -3910,7 +3910,7 @@ textarea:focus-visible {
 .mf-bio-card-v2 {
   position: relative;
   display: grid;
-  grid-template-columns: 290px minmax(0, 1fr);
+  grid-template-columns: 335px minmax(0, 1fr);
   gap: 28px;
   padding: 26px;
   border-radius: 22px;
@@ -3931,7 +3931,7 @@ textarea:focus-visible {
   position: relative;
   border-radius: 18px;
   overflow: hidden;
-  padding: 14px 12px 0;
+  padding: 6px 6px 0;
   background: radial-gradient(circle at 50% 25%, rgba(139, 92, 246, 0.46) 0%, rgba(30, 20, 58, 0.92) 72%);
   border: 1px solid rgba(167, 139, 250, 0.45);
   box-shadow: 0 0 28px rgba(139, 92, 246, 0.32);
@@ -3939,7 +3939,7 @@ textarea:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  min-height: 295px;
+  min-height: 345px;
 }
 [data-theme="light"] .mf-bio-photo-frame {
   background: radial-gradient(circle at 50% 25%, rgba(167, 139, 250, 0.35) 0%, #ede9fe 75%);
@@ -3953,21 +3953,13 @@ textarea:focus-visible {
   filter: blur(22px);
   pointer-events: none;
 }
-.mf-bio-orbit {
-  position: absolute;
-  inset: 8% -6%;
-  width: 112%;
-  height: 84%;
-  pointer-events: none;
-  z-index: 2;
-}
 .mf-bio-portrait {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-height: 280px;
-  object-fit: cover;
-  object-position: top center;
+  height: 338px;
+  object-fit: contain;
+  object-position: bottom center;
   border-radius: 12px;
   display: block;
 }
