@@ -3891,13 +3891,14 @@ textarea:focus-visible {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 110px;
+    max-width: 92px;
   }
   .mf-top-controls {
     gap: 5px;
     min-width: 0;
   }
-  .mf-live-clock {
+  .mf-live-clock,
+  [data-open-cmd] {
     display: none;
   }
   .mf-icon-btn {
