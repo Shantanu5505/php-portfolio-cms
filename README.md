@@ -1,87 +1,93 @@
-# Dynamic PHP Portfolio CMS (Figma Portfolio Template)
+# Multi-User PHP Portfolio Maker & CMS (`portfolio_cms`)
 
-A dynamic, database-driven PHP + MySQL Portfolio CMS built directly from the [Figma Portfolio](https://github.com/ibrahimmemonn/Figma-Portfolio) design (`#110720` dark purple aesthetic, Poppins typography, typing animation, Work Experience cards, About showcase, alternating Featured Projects, and Contact Footer), paired with a secure Admin Dashboard featuring drag-and-drop reordering and drag-and-drop image/PDF uploads.
+A multi-user PHP + MySQL portfolio publishing platform with an interactive Day/Night theme portfolio template (`modern-folio`), clean per-user public URLs (`/p/{slug}`), streamlined Admin CRUD modules, drag-and-drop sorting, automatic PDF resume extraction, bulk skill auto-categorization, QR code generation for projects, and automatic portrait background removal / signature vectorization.
 
-## Folder Structure
+---
 
-```
-portfolio/
-├── admin/
-│   ├── ajax/reorder.php         # AJAX SortableJS drag-and-drop persistence
-│   ├── includes/
-│   │   ├── auth.php             # Session auth & password_verify guard
-│   │   ├── layout_start.php     # Admin sidebar & topbar
-│   │   └── layout_end.php
-│   ├── about.php                # About section editor
-│   ├── certificates.php         # Certifications CRUD (Image/PDF + drag-drop)
-│   ├── dashboard.php            # Stats overview, recent updates & messages
-│   ├── education.php            # Education CRUD + drag-drop
-│   ├── experience.php           # Experience CRUD + logo upload + drag-drop
-│   ├── hero.php                 # Hero, typing roles, avatar & resume PDF upload
-│   ├── index.php
-│   ├── login.php
-│   ├── logout.php
-│   ├── messages.php             # Contact form inbox
-│   ├── projects.php             # Projects CRUD + multi-image gallery + drag-drop
-│   ├── settings.php             # Branding, contact info, toggles & password reset
-│   ├── skills.php               # Skills CRUD + icon upload + drag-drop
-│   └── social.php               # Social links CRUD + drag-drop
-├── assets/
-│   ├── cards/                   # Original experience card icons
-│   ├── css/
-│   │   ├── admin.css
-│   │   └── portfolio.css        # Faithful Figma Portfolio styles
-│   ├── images/                  # Original hero, arrow, circle & illustration assets
-│   ├── js/
-│   │   ├── admin.js             # Dropzone previews & SortableJS AJAX
-│   │   ├── portfolio.js         # Typing effect, project modal & contact AJAX
-│   │   └── sortable.min.js      # Local SortableJS bundle
-│   ├── logo/logo.svg
-│   └── projects/                # Original featured project thumbnails
-├── config/
-│   ├── .htaccess                # Blocks direct web access
-│   └── database.php             # PDO connection & dynamic base URL
-├── includes/
-│   ├── footer.php
-│   ├── functions.php            # Escaping, CSRF, secure uploads & queries
-│   └── header.php
-├── uploads/
-│   ├── .htaccess                # Disables PHP execution in uploads/
-│   ├── branding/
-│   ├── certificates/
-│   ├── experience/
-│   ├── profile/
-│   ├── projects/
-│   ├── resume/
-│   └── skills/
-├── ajax_contact.php             # Public contact form AJAX handler
-├── database.sql                 # Complete schema + Figma seed data
-├── index.php                    # Dynamic public portfolio
-└── README.md
-```
+## Core Features
 
-## XAMPP Setup Instructions
+- **Multi-User Publishing (`/p/{slug}`):** Every registered account gets a unique public URL (e.g., `/p/shantanu-dhatrak`, `/p/rahul`) routed via `.htaccess`, with automatic slug collision handling (`-2`).
+- **Draft, Preview & Publish Workflow:** Save portfolios as private Drafts (public URLs return HTTP `404`), inspect privately via `/p/{slug}?preview=1`, publish/unpublish in one click, copy the public URL, or delete a portfolio cleanly.
+- **Portfolio-Isolated Uploads:** Media assets (portraits, project thumbnails, resumes, certificates, QR SVGs) are stored cleanly per portfolio under `uploads/p_<portfolio_id>/`.
+- **Streamlined Admin Dashboard (`/admin/`):**
+  - **Hero:** Full name, headline subtitle, typing roles, intro, resume PDF upload, portrait upload with Auto Background Removal.
+  - **My Biography:** Clean narrative paragraphs, subtitle, My Goal banner, motto badge, optional portrait.
+  - **Experience:** Role, company, duration, description, bottom-to-top chronological ordering on the public timeline.
+  - **Skills:** Manual skill CRUD, drag-and-drop ordering, plus **Bulk Auto-Categorize Skills by Proficiency** (appends without replacing existing skills).
+  - **Projects:** Ticket showcase cards with automatic backend QR SVG generation from live/GitHub URLs.
+  - **Education, Certifications, Social Links, Messages Inbox & Settings** (Day/Night mode, signature SVG studio, account management).
+- **Resume PDF Import (`/admin/resume_import.php`):** Extracts multi-line text using browser `PDF.js` + pure-PHP PDF (`/ToUnicode` + stream decoding) / DOCX / TXT fallback and spreads extracted data across Hero, Biography, Skills, Experience, Projects, Education, and Certifications.
 
-1. Ensure **Apache** and **MySQL** are running in the XAMPP Control Panel.
-2. Place or link the `portfolio` folder inside `C:\xampp\htdocs\portfolio`.
-3. Import `database.sql` via **phpMyAdmin** (`http://localhost/phpmyadmin`) or MySQL CLI.
-   - Database name: `portfolio_cms`
-   - Default credentials in `config/database.php`: host `127.0.0.1`, user `root`, password `""`.
-4. Open the live portfolio:
-   - **Public Portfolio**: `http://localhost/portfolio/`
-   - **Admin Dashboard**: `http://localhost/portfolio/admin/login.php`
+---
 
-## Default Admin Login
+## Project Package Contents (`v1/`)
 
-- **Username**: `admin` (or email `admin@portfolio.local`)
-- **Password**: `Admin@123`
+1. **`portfolio_platform_v1.zip`** — Complete source code, `.htaccess`, `uploads/` assets, shared-hosting `config/database.php`, `config/db_config.sample.php`, and exported `database.sql`.
+2. **`portfolio_cms_xampp.sql`** — Full MySQL/MariaDB database dump exported from XAMPP (schema + portfolio data, compatible with MySQL & MariaDB phpMyAdmin).
+3. **`README.md`** — This setup and deployment guide.
 
-> Change the default password immediately from **Website Settings -> Change Admin Password** after logging in.
+---
 
-## Security Features
+## 1. Local Setup Guide (XAMPP — Windows / macOS / Linux)
 
-- PDO prepared statements across all SQL queries
-- `password_hash()` / `password_verify()` authentication with `session_regenerate_id(true)`
-- CSRF token verification on all admin forms, AJAX reorder endpoints, and the public contact form
-- Strict `finfo` MIME-type + extension + size validation on uploads, random filenames, SVG `<script>` sanitization, and `.htaccess` blocking PHP execution inside `uploads/`
-- Output escaping via `htmlspecialchars(..., ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')`
+1. Start **Apache** (with `mod_rewrite` enabled) and **MySQL** in the **XAMPP Control Panel**.
+2. Extract `portfolio_platform_v1.zip` into `C:\xampp\htdocs\portfolio\`.
+3. Open **phpMyAdmin** (`http://localhost/phpmyadmin`):
+   - Create a database named **`portfolio_cms`**.
+   - Select `portfolio_cms` → click **Import** → choose **`portfolio_cms_xampp.sql`** (or `database.sql`) → click **Import**.
+4. Verify DB configuration in `config/database.php` (defaults to `127.0.0.1`, port `3306`, DB `portfolio_cms`, user `root`, empty password `""`).
+5. Open in your browser:
+   - **Public Showcase / Platform Home:** `http://localhost/portfolio/`
+   - **Sample Portfolio Route:** `http://localhost/portfolio/p/admin-folio`
+   - **Admin Login:** `http://localhost/portfolio/admin/login.php`
+   - **Create New User Account:** `http://localhost/portfolio/admin/register.php`
+
+---
+
+## 2. Live Deployment Guide (cPanel / Hostinger / `.in` Custom Domain / Shared Hosting)
+
+### Requirements
+- **PHP 8.1+** with extensions: `pdo_mysql`, `gd`, `mbstring`, `fileinfo`, `zip`
+- **MySQL 5.7+ / 8.0+ / MariaDB 10.3+**
+- **Apache** with `mod_rewrite` enabled (`.htaccess` support)
+
+### Step-by-Step Deployment
+1. **Create MySQL Database on Hosting:**
+   - In cPanel / hPanel → **MySQL Databases**, create a new database, a database user with a strong password, and grant **All Privileges**.
+2. **Import XAMPP Database:**
+   - Open hosting **phpMyAdmin**, select your newly created database, go to **Import**, upload **`portfolio_cms_xampp.sql`**, and run **Import**.
+3. **Upload & Extract Project ZIP:**
+   - Open hosting **File Manager** → go to the domain's web root (`public_html/` or `yourdomain.in/htdocs/`).
+   - Upload **`portfolio_platform_v1.zip`** and extract it directly into that root folder.
+   - Verify **`.htaccess`** is present inside the root folder (enable "Show Hidden Files" in File Manager if hidden).
+   - Confirm `uploads/` has writable permissions (`0755`).
+4. **Configure Live Database Credentials:**
+   - Open `config/` inside your web root.
+   - Copy or rename `config/db_config.sample.php` to **`config/db_config.php`** and enter your hosting MySQL credentials:
+     ```php
+     <?php
+     define('DB_HOST', 'localhost'); // or hosting MySQL host
+     define('DB_PORT', '3306');
+     define('DB_NAME', 'your_database_name');
+     define('DB_USER', 'your_database_user');
+     define('DB_PASS', 'your_database_password');
+     ```
+   - *(Note: Do not leave `config/db_config.php` or `.env` committed to public repositories.)*
+5. **Enable HTTPS (SSL) & Verify:**
+   - Enable Free SSL (Let's Encrypt / AutoSSL) for `https://yourdomain.in`.
+   - Open `https://yourdomain.in/` and `https://yourdomain.in/admin/login.php` to verify everything works cleanly on desktop and mobile.
+
+---
+
+## Default Seed Admin Credentials (XAMPP Export)
+
+- **Admin Login URL:** `/admin/login.php`
+- **Username:** `admin` (`admin@portfolio.local`)
+- **Password:** Change immediately after first login via **Website Settings → Change Password**.
+
+---
+
+## Security Notes
+
+- Prepared PDO statements, CSRF tokens on all admin & contact forms, `password_hash()`/`password_verify()`, login rate limiting, `uploads/.htaccess` disabling script execution, and `config/.htaccess` blocking direct config access.
+- Never commit `config/db_config.php` or `.env` secrets to version control.
