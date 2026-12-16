@@ -229,11 +229,11 @@ $resumeHref = !empty($hero['resume_path']) ? asset_url($hero['resume_path']) : '
 
     <nav class="mf-nav" aria-label="Section navigation">
       <a href="#home"><span class="mf-nav-num">01</span>Hero</a>
-      <a href="#what"><span class="mf-nav-num">02</span>Services</a>
-      <a href="#experience"><span class="mf-nav-num">03</span>Experience</a>
-      <a href="#skills"><span class="mf-nav-num">04</span>Skills</a>
-      <a href="#projects"><span class="mf-nav-num">05</span>Projects</a>
-      <a href="#about"><span class="mf-nav-num">06</span>About</a>
+      <a href="#about"><span class="mf-nav-num">02</span>Biography</a>
+      <a href="#what"><span class="mf-nav-num">03</span>Services</a>
+      <a href="#experience"><span class="mf-nav-num">04</span>Experience</a>
+      <a href="#skills"><span class="mf-nav-num">05</span>Skills</a>
+      <a href="#projects"><span class="mf-nav-num">06</span>Projects</a>
       <a href="#education"><span class="mf-nav-num">07</span>Education</a>
       <a href="#contact"><span class="mf-nav-num">08</span>Contact</a>
     </nav>
@@ -277,11 +277,11 @@ $resumeHref = !empty($hero['resume_path']) ? asset_url($hero['resume_path']) : '
 
   <div class="mf-mobile-drawer" id="mfMobileDrawer">
     <a href="#home">01. Hero</a>
-    <a href="#what">02. What I Do</a>
-    <a href="#experience">03. Experience</a>
-    <a href="#skills">04. Skills Stack</a>
-    <a href="#projects">05. Projects</a>
-    <a href="#about">06. About Me</a>
+    <a href="#about">02. Biography</a>
+    <a href="#what">03. What I Do</a>
+    <a href="#experience">04. Experience</a>
+    <a href="#skills">05. Skills Stack</a>
+    <a href="#projects">06. Projects</a>
     <a href="#education">07. Education</a>
     <a href="#contact">08. Contact</a>
     <a href="<?= e(app_url('admin/login.php')) ?>">Admin Portal &rarr;</a>
@@ -422,7 +422,150 @@ $portraitImg = !empty($hero['profile_image']) ? $hero['profile_image'] : 'assets
   </div>
 </section>
 
-<!-- 02. WHAT I DO (GLOWING BENTO EXPERTISE CARDS) -->
+<!-- 02. MY BIOGRAPHY (IMMEDIATELY AFTER HERO & TERMINAL) -->
+<?php
+$aboutImg = !empty($about['profile_image']) ? $about['profile_image'] : ($hero['profile_image'] ?? 'assets/images/me.png');
+$primaryBioRole = trim((string)($typingRoles[0] ?? 'Software Developer'));
+$bioSubtitle = trim((string)($about['headline_subtext'] ?? ''));
+if ($bioSubtitle === '') {
+    $bioSubtitle = 'A Journey of Learning, Building and Innovating';
+}
+$bioParagraphs = [];
+$rawAboutDesc = trim((string)($about['description'] ?? ($hero['intro_text'] ?? '')));
+if ($rawAboutDesc !== '') {
+    $bioParagraphs = array_values(array_filter(array_map('trim', preg_split('/\r?\n\r?\n|\r?\n/', $rawAboutDesc) ?: [])));
+}
+$customBioNodes = json_decode((string)($about['bio_nodes'] ?? ''), true);
+$hasCustomNodes = is_array($customBioNodes) && !empty($customBioNodes);
+$bioLoc = trim((string)($settings['contact_location'] ?? ''));
+$bioEdu = !empty($education[0])
+    ? trim((string)$education[0]['degree'] . (!empty($education[0]['branch']) ? ' · ' . $education[0]['branch'] : ''))
+    : trim((string)($about['education_summary'] ?? ''));
+$rawAch = trim((string)($about['achievements'] ?? ''));
+$bioMotto = $rawAch !== '' ? mb_strimwidth(preg_replace('/\s+/', ' ', $rawAch), 0, 90, '...') : 'Always curious. Always learning.';
+$bioGoalText = trim((string)($about['headline_highlight'] ?? ''));
+if ($bioGoalText === '' || strlen($bioGoalText) < 18) {
+    $bioGoalText = !empty($hero['intro_text'])
+        ? mb_strimwidth(trim((string)$hero['intro_text']), 0, 155, '...')
+        : 'Building clean, intelligent and scalable products that solve meaningful real-world problems.';
+}
+?>
+<section id="about" class="mf-section mf-reveal">
+  <div class="mf-container">
+    <div class="mf-bio-v2-head">
+      <div class="mf-bio-eyebrow">
+        <span class="mf-bio-rule"></span>
+        <span>// About Me</span>
+        <span class="mf-bio-rule"></span>
+      </div>
+      <h2 class="mf-bio-heading">My <span>Biography</span></h2>
+      <p class="mf-bio-subtitle"><?= e($bioSubtitle) ?></p>
+    </div>
+
+    <div class="mf-bio-card-v2 mf-glow-card">
+      <div class="mf-bio-photo-col">
+        <div class="mf-bio-photo-frame">
+          <div class="mf-bio-photo-glow" aria-hidden="true"></div>
+          <svg class="mf-bio-orbit" viewBox="0 0 280 280" fill="none" aria-hidden="true">
+            <ellipse cx="140" cy="150" rx="126" ry="52" stroke="url(#bioOrbitGrad)" stroke-width="1.8" transform="rotate(-14 140 150)"/>
+            <defs>
+              <linearGradient id="bioOrbitGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.9"/>
+                <stop offset="55%" stop-color="#22D3EE" stop-opacity="0.75"/>
+                <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.2"/>
+              </linearGradient>
+            </defs>
+          </svg>
+          <?php if (!empty($aboutImg)): ?>
+            <img src="<?= e(asset_url($aboutImg)) ?>" alt="<?= e($ownerName) ?>" class="mf-bio-portrait">
+          <?php endif; ?>
+          <div class="mf-bio-role-badge">
+            <span class="mf-bio-role-ico">&lt;/&gt;</span>
+            <span><?= e($primaryBioRole) ?></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="mf-bio-text-col">
+        <?php if ($hasCustomNodes): ?>
+          <div class="mf-bio-blocks">
+            <?php foreach ($customBioNodes as $node): ?>
+              <?php $nItems = is_array($node['items'] ?? null) ? $node['items'] : []; ?>
+              <div class="mf-bio-block">
+                <?php if (!empty($node['title'])): ?>
+                  <div class="mf-bio-block-head">
+                    <span class="mf-bio-block-title"><?= e($node['title']) ?></span>
+                    <?php if (!empty($node['tag'])): ?>
+                      <span class="mf-bio-block-meta"><?= e($node['tag']) ?></span>
+                    <?php endif; ?>
+                  </div>
+                <?php endif; ?>
+                <?php if (!empty($nItems)): ?>
+                  <div class="mf-bio-block-body">
+                    <?php foreach ($nItems as $leafTxt): ?>
+                      <p style="margin:0;"><?= e($leafTxt) ?></p>
+                    <?php endforeach; ?>
+                  </div>
+                <?php endif; ?>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php else: ?>
+          <div class="mf-bio-prose">
+            <?php if (!empty($bioParagraphs)): ?>
+              <?php foreach ($bioParagraphs as $pIdx => $para): ?>
+                <?php
+                $escaped = e($para);
+                if ($pIdx === 0 && $ownerName !== '') {
+                    $escapedName = e($ownerName);
+                    $escaped = str_ireplace($escapedName, '<strong class="mf-bio-accent-name">' . $escapedName . '</strong>', $escaped);
+                }
+                ?>
+                <p><?= $escaped ?></p>
+              <?php endforeach; ?>
+            <?php else: ?>
+              <p>Hi, I'm <strong class="mf-bio-accent-name"><?= e($ownerName) ?></strong>, focused on building impactful software and solving real-world engineering challenges.</p>
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
+
+        <?php if ($bioLoc !== '' || $bioEdu !== ''): ?>
+          <div class="mf-bio-meta-row">
+            <?php if ($bioLoc !== ''): ?>
+              <span>&#128205; <?= e($bioLoc) ?></span>
+            <?php endif; ?>
+            <?php if ($bioLoc !== '' && $bioEdu !== ''): ?>
+              <span style="opacity:0.4;">|</span>
+            <?php endif; ?>
+            <?php if ($bioEdu !== ''): ?>
+              <span>&#127891; <?= e($bioEdu) ?></span>
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
+
+        <div class="mf-bio-motto-pill">
+          <span style="color:var(--accent);">&#9734;</span>
+          <em><?= e($bioMotto) ?></em>
+        </div>
+      </div>
+    </div>
+
+    <div class="mf-bio-goal-bar">
+      <div class="mf-bio-goal-left">
+        <span class="mf-bio-goal-ico" aria-hidden="true">&#127919;</span>
+        <strong>My <span>Goal</span></strong>
+      </div>
+      <div class="mf-bio-goal-text">
+        <?= e($bioGoalText) ?>
+      </div>
+      <a href="#projects" class="mf-bio-goal-cta">
+        Explore My Work &rarr;
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- 03. WHAT I DO (GLOWING BENTO EXPERTISE CARDS) -->
 <?php $doCards = mf_what_expertise_cards($skills, $typingRoles); ?>
 <section id="what" class="mf-section mf-reveal">
   <div class="mf-container">
@@ -431,7 +574,7 @@ $portraitImg = !empty($hero['profile_image']) ? $hero['profile_image'] : 'assets
         <div>
           <div class="mf-do-pill">
             <span class="mf-clock-dot" style="background:#a855f7;box-shadow:0 0 8px #a855f7;"></span>
-            <span>02 &mdash; Expertise</span>
+            <span>03 &mdash; Expertise</span>
           </div>
           <h2 class="mf-do-title">WHAT I <span>DO.</span></h2>
           <p class="mf-do-sub">Turning ideas into <strong>intelligent</strong> digital experiences.</p>
@@ -947,108 +1090,7 @@ while (count($orbitSkills) < 4) {
 </section>
 <?php endif; ?>
 
-<!-- 07. ABOUT ME -->
-<section id="about" class="mf-section">
-  <div class="mf-container">
-    <div class="mf-sec-head">
-      <div>
-        <div class="mf-sec-eyebrow">06 &middot; About Me</div>
-        <h2 class="mf-sec-title">Biography &amp; Focus</h2>
-      </div>
-    </div>
-
-    <div class="mf-about-grid">
-      <div class="mf-about-card">
-        <?php $aboutImg = !empty($about['profile_image']) ? $about['profile_image'] : ($hero['profile_image'] ?? 'assets/images/me.png'); ?>
-        <?php if (!empty($aboutImg)): ?>
-          <img src="<?= e(asset_url($aboutImg)) ?>" alt="<?= e($ownerName) ?>" class="mf-about-photo">
-        <?php endif; ?>
-
-        <div class="mf-stats-grid">
-          <div class="mf-stat-box">
-            <div class="mf-stat-val"><?= count($projects) ?></div>
-            <div class="mf-stat-lbl">Selected Projects</div>
-          </div>
-          <div class="mf-stat-box">
-            <div class="mf-stat-val"><?= count($skills) ?></div>
-            <div class="mf-stat-lbl">Tracked Skills</div>
-          </div>
-          <div class="mf-stat-box">
-            <div class="mf-stat-val"><?= count($experiences) ?></div>
-            <div class="mf-stat-lbl">Experience Roles</div>
-          </div>
-          <div class="mf-stat-box">
-            <div class="mf-stat-val"><?= count($certifications) ?></div>
-            <div class="mf-stat-lbl">Certifications</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="mf-about-card">
-        <?php
-        $bioNodes = json_decode((string)($about['bio_nodes'] ?? ''), true);
-        if (!is_array($bioNodes) || empty($bioNodes)) {
-            $bioNodes = [];
-            if (!empty($about['description'])) {
-                $bioNodes[] = [
-                    'title' => 'About Overview',
-                    'tag'   => $typingRoles[0] ?? 'Developer',
-                    'items' => [trim((string)$about['description'])],
-                ];
-            }
-            if (!empty($education[0])) {
-                $bioNodes[] = [
-                    'title' => 'Academic Track',
-                    'tag'   => $education[0]['academic_year'] ?? '',
-                    'items' => [trim((string)$education[0]['degree']) . ' — ' . trim((string)$education[0]['institution']) . (!empty($education[0]['grade']) ? ' (' . $education[0]['grade'] . ')' : '')],
-                ];
-            }
-            if (!empty($about['achievements'])) {
-                $bioNodes[] = [
-                    'title' => 'Highlights & Focus',
-                    'tag'   => 'Milestones',
-                    'items' => [trim((string)$about['achievements'])],
-                ];
-            }
-        }
-        ?>
-        <div class="mf-bio-plain" aria-label="Biography and Focus">
-          <div class="mf-bio-plain-head">
-            <h3 style="margin:0;font-size:1.18rem;font-weight:700;"><?= e($ownerName) ?></h3>
-            <?php if (!empty($about['headline_highlight'])): ?>
-              <span class="mf-bio-tag"><?= e($about['headline_highlight']) ?></span>
-            <?php endif; ?>
-          </div>
-
-          <div class="mf-bio-blocks">
-            <?php foreach ($bioNodes as $nIdx => $node): ?>
-              <?php
-              $nItems = is_array($node['items'] ?? null) ? $node['items'] : [];
-              ?>
-              <div class="mf-bio-block">
-                <div class="mf-bio-block-head">
-                  <span class="mf-bio-block-title"><?= e($node['title'] ?? 'Overview') ?></span>
-                  <?php if (!empty($node['tag'])): ?>
-                    <span class="mf-bio-block-meta"><?= e($node['tag']) ?></span>
-                  <?php endif; ?>
-                </div>
-                <?php if (!empty($nItems)): ?>
-                  <div class="mf-bio-block-body">
-                    <?php foreach ($nItems as $leafTxt): ?>
-                      <p style="margin:0;"><?= e($leafTxt) ?></p>
-                    <?php endforeach; ?>
-                  </div>
-                <?php endif; ?>
-              </div>
-            <?php endforeach; ?>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- 08. EDUCATION (EXACT REFERENCE TO UPLOADED ACADEMIC JOURNEY IMAGE 2) + CERTIFICATIONS -->
+<!-- 07. EDUCATION (EXACT REFERENCE TO UPLOADED ACADEMIC JOURNEY IMAGE 2) + CERTIFICATIONS -->
 <?php if (!empty($education) || !empty($certifications)): ?>
 <section id="education" class="mf-section">
   <div class="mf-container">
