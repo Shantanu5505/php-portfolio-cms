@@ -431,12 +431,42 @@ if ($bioSubtitle === '') {
     $bioSubtitle = 'A Journey of Learning, Building and Innovating';
 }
 $bioParagraphs = [];
-$rawAboutDesc = trim((string)($about['description'] ?? ($hero['intro_text'] ?? '')));
+$rawAboutDesc = trim((string)($about['description'] ?? ''));
+if ($rawAboutDesc === '') {
+    $rawAboutDesc = trim((string)($hero['intro_text'] ?? ''));
+}
 if ($rawAboutDesc !== '') {
     $bioParagraphs = array_values(array_filter(array_map('trim', preg_split('/\r?\n\r?\n|\r?\n/', $rawAboutDesc) ?: [])));
+    // Split a single long bio paragraph at a natural sentence midpoint to mirror the 2-paragraph card layout
+    if (count($bioParagraphs) === 1 && strlen($bioParagraphs[0]) > 175) {
+        $sentences = preg_split('/(?<=[.!?])\s+/', $bioParagraphs[0]) ?: [];
+        if (count($sentences) >= 2) {
+            $mid = (int)ceil(count($sentences) / 2);
+            $bioParagraphs = [
+                trim(implode(' ', array_slice($sentences, 0, $mid))),
+                trim(implode(' ', array_slice($sentences, $mid))),
+            ];
+        }
+    }
 }
-$customBioNodes = json_decode((string)($about['bio_nodes'] ?? ''), true);
-$hasCustomNodes = is_array($customBioNodes) && !empty($customBioNodes);
+$rawBioNodes = json_decode((string)($about['bio_nodes'] ?? ''), true);
+$customBioNodes = [];
+if (is_array($rawBioNodes)) {
+    foreach ($rawBioNodes as $bn) {
+        $tagLow = strtolower(trim((string)($bn['tag'] ?? '')));
+        $titleLow = strtolower(trim((string)($bn['title'] ?? '')));
+        // Skip legacy boxed specialty cards so Biography displays the clean narrative paragraphs instead
+        if (
+            in_array($tagLow, ['core specialization', 'tech stack', 'industry exposure'], true)
+            || str_contains($titleLow, 'generative intelligence')
+            || str_contains($titleLow, 'technical engineering')
+        ) {
+            continue;
+        }
+        $customBioNodes[] = $bn;
+    }
+}
+$hasCustomNodes = !empty($customBioNodes);
 $bioLoc = trim((string)($settings['contact_location'] ?? ''));
 $bioEdu = !empty($education[0])
     ? trim((string)$education[0]['degree'] . (!empty($education[0]['branch']) ? ' · ' . $education[0]['branch'] : ''))
