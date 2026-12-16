@@ -5,7 +5,8 @@
 
 declare(strict_types=1);
 
-$socialLinks = $socialLinks ?? get_social_links($pdo, true);
+$portfolioUserId = $portfolioUserId ?? resolve_public_portfolio_owner($pdo)['id'];
+$socialLinks = $socialLinks ?? get_social_links($pdo, true, $portfolioUserId);
 
 function render_social_svg(string $key): string
 {
@@ -48,6 +49,7 @@ function render_social_svg(string $key): string
           <div class="contact-form-box glass-card">
             <form id="portfolioContactForm" method="POST" action="<?= e(app_url('ajax_contact.php')) ?>">
               <?= csrf_field() ?>
+              <input type="hidden" name="portfolio_user_id" value="<?= (int)$portfolioUserId ?>">
               <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:0.75rem;">
                 <input type="text" name="sender_name" class="contact-input" placeholder="Your Name" required>
                 <input type="email" name="sender_email" class="contact-input" placeholder="Your Email" required>

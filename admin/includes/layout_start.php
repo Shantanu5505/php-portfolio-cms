@@ -1,6 +1,6 @@
 <?php
 /**
- * Shared Admin Layout Header & Sidebar
+ * Shared Admin Layout Header & Sidebar — Synced with modern-folio Design System
  * Expects $pageTitle (string) and $activeNav (string)
  */
 
@@ -11,42 +11,58 @@ $currentAdmin = $currentAdmin ?? require_admin_auth(false);
 $pdo = $pdo ?? getDB();
 
 $unreadCount = 0;
+$navPortfolio = ['slug' => $currentAdmin['portfolio_slug'] ?? $currentAdmin['username'], 'status' => 'draft'];
 try {
-    $unreadCount = (int)$pdo->query('SELECT COUNT(*) FROM contact_messages WHERE is_read = 0')->fetchColumn();
+    ensure_multiuser_schema($pdo);
+    $stUnread = $pdo->prepare('SELECT COUNT(*) FROM contact_messages WHERE user_id = ? AND is_read = 0');
+    $stUnread->execute([$currentAdmin['id']]);
+    $unreadCount = (int)$stUnread->fetchColumn();
+    $navPortfolio = get_portfolio_by_user($pdo, (int)$currentAdmin['id']);
 } catch (Throwable $e) {
     $unreadCount = 0;
 }
+$navSlug = (string)($navPortfolio['slug'] ?? $currentAdmin['username']);
+$navIsPublished = ($navPortfolio['status'] ?? 'draft') === 'published';
+$navPreviewHref = portfolio_public_url($navSlug, false, !$navIsPublished);
 
 $pageTitle = $pageTitle ?? 'Dashboard';
 $activeNav = $activeNav ?? 'dashboard';
 
 $navItems = [
-    ['key' => 'dashboard',      'label' => 'Dashboard',        'href' => 'admin/dashboard.php',      'icon' => '&#9638;'],
-    ['key' => 'resume_import',  'label' => 'Import Resume',    'href' => 'admin/resume_import.php',  'icon' => '&#9889;'],
-    ['key' => 'hero',           'label' => 'Hero Section',     'href' => 'admin/hero.php',           'icon' => '&#9733;'],
-    ['key' => 'about',          'label' => 'About',            'href' => 'admin/about.php',          'icon' => '&#9787;'],
-    ['key' => 'skills',         'label' => 'Skills',           'href' => 'admin/skills.php',         'icon' => '&#9881;'],
-    ['key' => 'projects',       'label' => 'Projects',         'href' => 'admin/projects.php',       'icon' => '&#9635;'],
-    ['key' => 'experience',     'label' => 'Experience',       'href' => 'admin/experience.php',     'icon' => '&#9874;'],
-    ['key' => 'education',      'label' => 'Education',        'href' => 'admin/education.php',      'icon' => '&#127891;'],
-    ['key' => 'certifications', 'label' => 'Certifications',   'href' => 'admin/certificates.php',   'icon' => '&#127942;'],
-    ['key' => 'social',         'label' => 'Social Links',     'href' => 'admin/social.php',         'icon' => '&#128279;'],
-    ['key' => 'messages',       'label' => 'Contact Messages', 'href' => 'admin/messages.php',       'icon' => '&#9993;', 'badge' => $unreadCount],
-    ['key' => 'settings',       'label' => 'Website Settings', 'href' => 'admin/settings.php',       'icon' => '&#9889;'],
+    ['num' => '01', 'key' => 'dashboard',      'label' => 'Dashboard',        'href' => 'admin/dashboard.php'],
+    ['num' => '02', 'key' => 'resume_import',  'label' => 'Import Resume',    'href' => 'admin/resume_import.php'],
+    ['num' => '03', 'key' => 'hero',           'label' => 'Hero Section',     'href' => 'admin/hero.php'],
+    ['num' => '04', 'key' => 'about',          'label' => 'About',            'href' => 'admin/about.php'],
+    ['num' => '05', 'key' => 'skills',         'label' => 'Skills',           'href' => 'admin/skills.php'],
+    ['num' => '06', 'key' => 'projects',       'label' => 'Projects',         'href' => 'admin/projects.php'],
+    ['num' => '07', 'key' => 'experience',     'label' => 'Experience',       'href' => 'admin/experience.php'],
+    ['num' => '08', 'key' => 'education',      'label' => 'Education',        'href' => 'admin/education.php'],
+    ['num' => '09', 'key' => 'certifications', 'label' => 'Certifications',   'href' => 'admin/certificates.php'],
+    ['num' => '10', 'key' => 'social',         'label' => 'Social Links',     'href' => 'admin/social.php'],
+    ['num' => '11', 'key' => 'messages',       'label' => 'Contact Messages', 'href' => 'admin/messages.php', 'badge' => $unreadCount],
+    ['num' => '12', 'key' => 'settings',       'label' => 'Website Settings', 'href' => 'admin/settings.php'],
 ];
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
   <meta name="reorder-url" content="<?= e(app_url('admin/ajax/reorder.php')) ?>">
   <meta name="process-image-url" content="<?= e(app_url('admin/ajax/process_image.php')) ?>">
-  <title><?= e($pageTitle) ?> — Portfolio Admin</title>
+  <title><?= e($pageTitle) ?> — Portfolio CMS</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('mf_theme') || 'dark';
+        document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+      } catch (_) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= e(asset_url('assets/css/admin.css')) ?>">
 </head>
 <body class="admin-body">
@@ -54,16 +70,17 @@ $navItems = [
   <aside class="admin-sidebar" id="adminSidebar">
     <div class="sidebar-brand">
       <a href="<?= e(app_url('admin/dashboard.php')) ?>" class="brand-title">
+        <span class="brand-mark">P</span>
         <span>Portfolio CMS</span>
       </a>
-      <span class="brand-badge">Admin</span>
+      <span class="brand-badge">Studio</span>
     </div>
     <ul class="sidebar-nav">
       <?php foreach ($navItems as $item): ?>
         <li>
           <a href="<?= e(app_url($item['href'])) ?>" class="<?= $activeNav === $item['key'] ? 'active' : '' ?>">
             <span class="nav-left">
-              <span><?= $item['icon'] ?></span>
+              <span class="nav-num"><?= e($item['num']) ?></span>
               <span><?= e($item['label']) ?></span>
             </span>
             <?php if (!empty($item['badge'])): ?>
@@ -76,7 +93,7 @@ $navItems = [
       <li>
         <a href="<?= e(app_url('admin/logout.php')) ?>">
           <span class="nav-left">
-            <span>&#10162;</span>
+            <span class="nav-num">&larr;</span>
             <span>Logout</span>
           </span>
         </a>
@@ -91,11 +108,22 @@ $navItems = [
         <h1 class="topbar-title"><?= e($pageTitle) ?></h1>
       </div>
       <div class="topbar-actions">
-        <span style="font-size:0.84rem; color:var(--admin-muted);">
-          Signed in as <strong><?= e($currentAdmin['username']) ?></strong>
+        <span class="admin-pill" title="Live Local Time">
+          <span class="admin-live-dot" aria-hidden="true"></span>
+          <span id="adminLiveClock">--:--:--</span>
         </span>
-        <a href="<?= e(app_url('')) ?>" target="_blank" rel="noopener" class="btn btn-outline-purple btn-sm">
-          View Portfolio &#8599;
+        <button type="button" id="adminThemeToggle" class="admin-pill" title="Switch Day / Night Mode">
+          <span id="adminThemeIcon">&#9728;</span>
+          <span id="adminThemeLabel">Night</span>
+        </button>
+        <span class="badge <?= $navIsPublished ? 'badge-green' : 'badge-slate' ?>">
+          <?= $navIsPublished ? 'Published' : 'Draft' ?>
+        </span>
+        <span style="font-size:0.82rem; color:var(--admin-muted);">
+          <strong><?= e($currentAdmin['username']) ?></strong>
+        </span>
+        <a href="<?= e($navPreviewHref) ?>" target="_blank" rel="noopener" class="btn btn-outline-purple btn-sm">
+          <?= $navIsPublished ? 'View Published &#8599;' : 'Preview Draft &#8599;' ?>
         </a>
       </div>
     </header>

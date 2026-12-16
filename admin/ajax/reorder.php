@@ -41,15 +41,31 @@ if (!in_array($table, $allowedTables, true) || !is_array($order) || empty($order
 }
 
 $pdo = getDB();
+ensure_multiuser_schema($pdo);
+$uid = (int)$admin['id'];
 try {
     $pdo->beginTransaction();
-    $stmt = $pdo->prepare("UPDATE `{$table}` SET sort_order = ? WHERE id = ?");
-    $position = 1;
-    foreach ($order as $id) {
-        $intId = (int)$id;
-        if ($intId > 0) {
-            $stmt->execute([$position, $intId]);
-            $position++;
+    if ($table === 'project_images') {
+        $stmt = $pdo->prepare(
+            'UPDATE project_images SET sort_order = ? WHERE id = ? AND project_id IN (SELECT id FROM projects WHERE user_id = ?)'
+        );
+        $position = 1;
+        foreach ($order as $id) {
+            $intId = (int)$id;
+            if ($intId > 0) {
+                $stmt->execute([$position, $intId, $uid]);
+                $position++;
+            }
+        }
+    } else {
+        $stmt = $pdo->prepare("UPDATE `{$table}` SET sort_order = ? WHERE id = ? AND user_id = ?");
+        $position = 1;
+        foreach ($order as $id) {
+            $intId = (int)$id;
+            if ($intId > 0) {
+                $stmt->execute([$position, $intId, $uid]);
+                $position++;
+            }
         }
     }
     log_activity($pdo, $admin['id'], 'Reorder', ucfirst($table), "Reordered " . count($order) . " {$table} items via drag-and-drop");

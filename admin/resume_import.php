@@ -10,6 +10,7 @@ require_once dirname(__DIR__) . '/includes/resume_parser.php';
 
 $currentAdmin = require_admin_auth(false);
 $pdo = getDB();
+$uid = (int)$currentAdmin['id'];
 
 $parsed = null;
 $uploadedResumePath = '';
@@ -26,34 +27,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $step = (string)($_POST['step'] ?? 'extract');
 
     if ($step === 'extract') {
-        $pastedText = trim((string)($_POST['pasted_resume_text'] ?? ''));
+        try {
+            $pastedText = trim((string)($_POST['pasted_resume_text'] ?? ''));
 
-        if (!empty($_FILES['resume_file']['name'])) {
-            $up = handle_file_upload($_FILES['resume_file'], 'resume', 'resume', 10485760);
-            if (!$up['ok']) {
-                set_flash('error', 'Resume upload failed: ' . ($up['error'] ?? 'Unknown error'));
+            if (!empty($_FILES['resume_file']['name'])) {
+                $up = handle_file_upload($_FILES['resume_file'], 'resume', 'resume', 10485760);
+                if (!$up['ok']) {
+                    set_flash('error', 'Resume upload failed: ' . ($up['error'] ?? 'Unknown error'));
+                    header('Location: ' . app_url('admin/resume_import.php'));
+                    exit;
+                }
+                $uploadedResumePath = $up['path'];
+                $fullPath = ROOT_PATH . '/' . $uploadedResumePath;
+                $ext = $up['ext'] ?? 'pdf';
+
+                $res = extract_resume_text($fullPath, $ext);
+                if (!$res['ok']) {
+                    set_flash('error', $res['error'] ?? 'Could not extract text from resume.');
+                    header('Location: ' . app_url('admin/resume_import.php'));
+                    exit;
+                }
+                $rawExtractedText = (string)$res['text'];
+                $extractMethod = (string)($res['method'] ?? $ext);
+                $parsed = parse_resume_text($rawExtractedText);
+            } elseif ($pastedText !== '') {
+                $rawExtractedText = normalize_resume_text($pastedText);
+                $extractMethod = 'pasted-text';
+                $parsed = parse_resume_text($rawExtractedText);
+            } else {
+                set_flash('error', 'Please upload a PDF/DOCX/TXT resume or paste your resume text.');
                 header('Location: ' . app_url('admin/resume_import.php'));
                 exit;
             }
-            $uploadedResumePath = $up['path'];
-            $fullPath = ROOT_PATH . '/' . $uploadedResumePath;
-            $ext = $up['ext'] ?? 'pdf';
-
-            $res = extract_resume_text($fullPath, $ext);
-            if (!$res['ok']) {
-                set_flash('error', $res['error'] ?? 'Could not extract text from resume.');
-                header('Location: ' . app_url('admin/resume_import.php'));
-                exit;
-            }
-            $rawExtractedText = (string)$res['text'];
-            $extractMethod = (string)($res['method'] ?? $ext);
-            $parsed = parse_resume_text($rawExtractedText);
-        } elseif ($pastedText !== '') {
-            $rawExtractedText = normalize_resume_text($pastedText);
-            $extractMethod = 'pasted-text';
-            $parsed = parse_resume_text($rawExtractedText);
-        } else {
-            set_flash('error', 'Please upload a PDF/DOCX/TXT resume or paste your resume text.');
+        } catch (\Throwable $e) {
+            set_flash('error', 'Could not extract resume text: ' . $e->getMessage());
             header('Location: ' . app_url('admin/resume_import.php'));
             exit;
         }
@@ -62,11 +69,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $attachResume = !empty($_POST['attach_resume']);
         $resumePath = trim((string)($_POST['uploaded_resume_path'] ?? ''));
 
+        ensure_multiuser_schema($pdo);
+        $portfolioRow = get_portfolio_by_user($pdo, $uid);
+        $portfolioId = (int)($portfolioRow['id'] ?? ($currentAdmin['portfolio_id'] ?? 1));
+
         $pdo->beginTransaction();
         try {
             // 1. Hero Section
             if (!empty($_POST['apply_hero'])) {
-                $hero = get_hero($pdo);
+                $hero = get_hero($pdo, $uid);
                 $name = trim((string)($_POST['name'] ?? ($hero['name'] ?? 'Your Name')));
                 $title = trim((string)($_POST['title'] ?? ''));
                 $rolesRaw = trim((string)($_POST['typing_roles'] ?? ''));
@@ -77,7 +88,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $summary = trim((string)($_POST['summary'] ?? ($hero['intro_text'] ?? '')));
 
                 $newResumePath = $hero['resume_path'] ?? '';
-                if ($attachResume && $resumePath !== '') {
+                $validUploadedResume = $resumePath !== ''
+                    && is_valid_uploaded_asset_path($resumePath, 'resume', (int)($currentAdmin['portfolio_id'] ?? 0));
+                if ($attachResume && $validUploadedResume) {
                     $newResumePath = $resumePath;
                 }
 
@@ -92,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->prepare(
-                    'UPDATE hero SET name = ?, typing_roles = ?, current_role_prefix = ?, current_company = ?, intro_text = ?, resume_path = ? WHERE id = ?'
+                    'UPDATE hero SET name = ?, typing_roles = ?, current_role_prefix = ?, current_company = ?, intro_text = ?, resume_path = ? WHERE id = ? AND user_id = ?'
                 )->execute([
                     $name,
                     json_encode($rolesArr, JSON_UNESCAPED_UNICODE),
@@ -101,12 +114,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $summary,
                     $newResumePath,
                     (int)$hero['id'],
+                    $uid,
                 ]);
+                if ($name !== '') {
+                    $pdo->prepare('UPDATE portfolios SET owner_name = ? WHERE user_id = ?')->execute([$name, $uid]);
+                }
             }
 
             // 2. About Section
             if (!empty($_POST['apply_about'])) {
-                $about = get_about($pdo);
+                $about = get_about($pdo, $uid);
                 $summary = trim((string)($_POST['summary'] ?? ''));
                 $achievements = trim((string)($_POST['achievements'] ?? ''));
                 $eduJson = json_decode((string)($_POST['education_json'] ?? '[]'), true);
@@ -117,25 +134,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->prepare(
-                    'UPDATE about SET description = ?, education_summary = ?, achievements = ? WHERE id = ?'
+                    'UPDATE about SET description = ?, education_summary = ?, achievements = ? WHERE id = ? AND user_id = ?'
                 )->execute([
                     $summary !== '' ? $summary : ($about['description'] ?? ''),
                     $eduSummary,
                     $achievements !== '' ? $achievements : ($about['achievements'] ?? ''),
                     (int)$about['id'],
+                    $uid,
                 ]);
             }
 
             // 3. Contact / Site Settings
             if (!empty($_POST['apply_contact'])) {
-                $settings = get_site_settings($pdo);
+                $settings = get_site_settings($pdo, $uid);
                 $email = trim((string)($_POST['email'] ?? ''));
                 $phone = trim((string)($_POST['phone'] ?? ''));
                 $location = trim((string)($_POST['location'] ?? ''));
                 $name = trim((string)($_POST['name'] ?? 'Portfolio'));
 
                 $pdo->prepare(
-                    'UPDATE site_settings SET site_title = ?, contact_email = ?, contact_phone = ?, contact_location = ?, footer_copyright = ? WHERE id = ?'
+                    'UPDATE site_settings SET site_title = ?, contact_email = ?, contact_phone = ?, contact_location = ?, footer_copyright = ? WHERE id = ? AND user_id = ?'
                 )->execute([
                     $name . ' — Portfolio',
                     $email !== '' ? $email : ($settings['contact_email'] ?? ''),
@@ -143,6 +161,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $location,
                     '© ' . date('Y') . ' ' . $name . '. All rights reserved.',
                     (int)$settings['id'],
+                    $uid,
                 ]);
             }
 
@@ -151,10 +170,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $skillsArr = json_decode((string)($_POST['skills_json'] ?? '[]'), true);
                 if (is_array($skillsArr) && !empty($skillsArr)) {
                     if ($replaceExisting) {
-                        $pdo->exec('DELETE FROM skills');
+                        $pdo->prepare('DELETE FROM skills WHERE user_id = ?')->execute([$uid]);
                     }
-                    $order = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM skills')->fetchColumn();
-                    $ins = $pdo->prepare('INSERT INTO skills (name, category, icon_path, proficiency, sort_order, is_active) VALUES (?, ?, "", ?, ?, 1)');
+                    $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM skills WHERE user_id = ?');
+                    $stOrd->execute([$uid]);
+                    $order = (int)$stOrd->fetchColumn();
+                    $ins = $pdo->prepare('INSERT INTO skills (user_id, portfolio_id, name, category, icon_path, proficiency, sort_order, is_active) VALUES (?, ?, ?, ?, "", ?, ?, 1)');
                     foreach ($skillsArr as $sk) {
                         $sName = trim((string)($sk['name'] ?? ''));
                         if ($sName === '') {
@@ -162,6 +183,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $order++;
                         $ins->execute([
+                            $uid,
+                            $portfolioId,
                             mb_substr($sName, 0, 95),
                             mb_substr((string)($sk['category'] ?? 'Technical'), 0, 75),
                             max(1, min(100, (int)($sk['proficiency'] ?? 85))),
@@ -176,11 +199,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $expArr = json_decode((string)($_POST['experience_json'] ?? '[]'), true);
                 if (is_array($expArr) && !empty($expArr)) {
                     if ($replaceExisting) {
-                        $pdo->exec('DELETE FROM experience');
+                        $pdo->prepare('DELETE FROM experience WHERE user_id = ?')->execute([$uid]);
                     }
-                    $order = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM experience')->fetchColumn();
+                    $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM experience WHERE user_id = ?');
+                    $stOrd->execute([$uid]);
+                    $order = (int)$stOrd->fetchColumn();
                     $cardCycle = ['assets/cards/card-1.png', 'assets/cards/card-2.png', 'assets/cards/card-3.png', 'assets/cards/card-4.png'];
-                    $ins = $pdo->prepare('INSERT INTO experience (title, company_name, role, duration, description, logo_path, learn_more_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, "", ?, 1)');
+                    $ins = $pdo->prepare('INSERT INTO experience (user_id, portfolio_id, title, company_name, role, duration, description, logo_path, learn_more_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, "", ?, 1)');
                     foreach ($expArr as $idx => $ex) {
                         $eTitle = trim((string)($ex['title'] ?? ''));
                         if ($eTitle === '') {
@@ -188,6 +213,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $order++;
                         $ins->execute([
+                            $uid,
+                            $portfolioId,
                             $eTitle,
                             (string)($ex['company_name'] ?? ''),
                             (string)($ex['role'] ?? ''),
@@ -205,11 +232,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $projArr = json_decode((string)($_POST['projects_json'] ?? '[]'), true);
                 if (is_array($projArr) && !empty($projArr)) {
                     if ($replaceExisting) {
-                        $pdo->exec('DELETE FROM projects');
+                        $pdo->prepare('DELETE FROM projects WHERE user_id = ?')->execute([$uid]);
                     }
-                    $order = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM projects')->fetchColumn();
+                    $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM projects WHERE user_id = ?');
+                    $stOrd->execute([$uid]);
+                    $order = (int)$stOrd->fetchColumn();
                     $thumbCycle = ['assets/projects/project-1.png', 'assets/projects/project-2.png'];
-                    $ins = $pdo->prepare('INSERT INTO projects (title, category, overview, description, thumbnail, technologies, github_url, live_url, is_featured, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1)');
+                    $ins = $pdo->prepare('INSERT INTO projects (user_id, portfolio_id, title, category, overview, description, thumbnail, technologies, github_url, live_url, is_featured, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1)');
                     foreach ($projArr as $idx => $pr) {
                         $pTitle = trim((string)($pr['title'] ?? ''));
                         if ($pTitle === '') {
@@ -217,6 +246,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $order++;
                         $ins->execute([
+                            $uid,
+                            $portfolioId,
                             $pTitle,
                             (string)($pr['category'] ?? 'Featured Project'),
                             (string)($pr['overview'] ?? ''),
@@ -236,10 +267,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $eduArr = json_decode((string)($_POST['education_json'] ?? '[]'), true);
                 if (is_array($eduArr) && !empty($eduArr)) {
                     if ($replaceExisting) {
-                        $pdo->exec('DELETE FROM education');
+                        $pdo->prepare('DELETE FROM education WHERE user_id = ?')->execute([$uid]);
                     }
-                    $order = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM education')->fetchColumn();
-                    $ins = $pdo->prepare('INSERT INTO education (institution, university, degree, branch, academic_year, grade, description, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)');
+                    $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM education WHERE user_id = ?');
+                    $stOrd->execute([$uid]);
+                    $order = (int)$stOrd->fetchColumn();
+                    $ins = $pdo->prepare('INSERT INTO education (user_id, portfolio_id, institution, university, degree, branch, academic_year, grade, description, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)');
                     foreach ($eduArr as $ed) {
                         $deg = trim((string)($ed['degree'] ?? ''));
                         $inst = trim((string)($ed['institution'] ?? ''));
@@ -248,6 +281,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $order++;
                         $ins->execute([
+                            $uid,
+                            $portfolioId,
                             $inst ?: 'University / College',
                             (string)($ed['university'] ?? ''),
                             $deg ?: 'Degree',
@@ -266,10 +301,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $certArr = json_decode((string)($_POST['certifications_json'] ?? '[]'), true);
                 if (is_array($certArr) && !empty($certArr)) {
                     if ($replaceExisting) {
-                        $pdo->exec('DELETE FROM certifications');
+                        $pdo->prepare('DELETE FROM certifications WHERE user_id = ?')->execute([$uid]);
                     }
-                    $order = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM certifications')->fetchColumn();
-                    $ins = $pdo->prepare('INSERT INTO certifications (name, issuing_org, issue_date, credential_url, file_path, file_type, sort_order, is_active) VALUES (?, ?, ?, ?, "", "url", ?, 1)');
+                    $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM certifications WHERE user_id = ?');
+                    $stOrd->execute([$uid]);
+                    $order = (int)$stOrd->fetchColumn();
+                    $ins = $pdo->prepare('INSERT INTO certifications (user_id, portfolio_id, name, issuing_org, issue_date, credential_url, file_path, file_type, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, "", "url", ?, 1)');
                     foreach ($certArr as $ct) {
                         $cName = trim((string)($ct['name'] ?? ''));
                         if ($cName === '') {
@@ -277,6 +314,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $order++;
                         $ins->execute([
+                            $uid,
+                            $portfolioId,
                             $cName,
                             (string)($ct['issuing_org'] ?? ''),
                             (string)($ct['issue_date'] ?? ''),
@@ -292,10 +331,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $socArr = json_decode((string)($_POST['social_json'] ?? '[]'), true);
                 if (is_array($socArr) && !empty($socArr)) {
                     if ($replaceExisting) {
-                        $pdo->exec('DELETE FROM social_links');
+                        $pdo->prepare('DELETE FROM social_links WHERE user_id = ?')->execute([$uid]);
                     }
-                    $order = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM social_links')->fetchColumn();
-                    $ins = $pdo->prepare('INSERT INTO social_links (platform, url, icon_path, icon_key, sort_order, is_active) VALUES (?, ?, "", ?, ?, 1)');
+                    $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM social_links WHERE user_id = ?');
+                    $stOrd->execute([$uid]);
+                    $order = (int)$stOrd->fetchColumn();
+                    $ins = $pdo->prepare('INSERT INTO social_links (user_id, portfolio_id, platform, url, icon_path, icon_key, sort_order, is_active) VALUES (?, ?, ?, ?, "", ?, ?, 1)');
                     foreach ($socArr as $sc) {
                         $u = sanitize_url($sc['url'] ?? '');
                         if ($u === '') {
@@ -303,6 +344,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $order++;
                         $ins->execute([
+                            $uid,
+                            $portfolioId,
                             (string)($sc['platform'] ?? 'Website'),
                             $u,
                             (string)($sc['icon_key'] ?? 'globe'),
@@ -313,7 +356,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             log_activity($pdo, $currentAdmin['id'], 'Resume Import', 'Resume', 'Auto-extracted and applied resume data to portfolio');
-            $pdo->commit();
+            if ($pdo->inTransaction()) {
+                $pdo->commit();
+            }
             set_flash('success', 'Resume data extracted and applied to your live portfolio!');
             header('Location: ' . app_url('admin/dashboard.php'));
             exit;
@@ -384,10 +429,10 @@ require_once __DIR__ . '/includes/layout_start.php';
       <span class="badge badge-green">Parsed via <?= e($extractMethod) ?></span>
     </div>
 
-    <div style="display:flex; flex-wrap:wrap; gap:20px; margin-bottom:20px; padding:12px 16px; background:#f8fafc; border-radius:10px; border:1px solid var(--admin-border);">
+    <div style="display:flex; flex-wrap:wrap; gap:20px; margin-bottom:20px; padding:12px 16px; background:var(--admin-surface-soft); border-radius:10px; border:1px solid var(--admin-border);">
       <label class="checkbox-row">
-        <input type="checkbox" name="replace_existing" value="1" checked>
-        Replace existing template items (recommended)
+        <input type="checkbox" name="replace_existing" value="1">
+        Replace existing items (unchecked adds cleanly without wiping current portfolio items)
       </label>
       <?php if ($uploadedResumePath !== ''): ?>
         <label class="checkbox-row">

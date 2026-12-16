@@ -1,6 +1,12 @@
-# Prevent script execution in uploads directory
+# Prevent script execution in uploads directory & sandbox inline SVG viewing
 <FilesMatch "\.(php|php3|php4|php5|php7|php8|phtml|phar|pl|py|jsp|asp|sh|cgi)$">
     Require all denied
 </FilesMatch>
+<IfModule mod_headers.c>
+    <FilesMatch "\.svg$">
+        Header set Content-Security-Policy "sandbox"
+        Header set X-Content-Type-Options "nosniff"
+    </FilesMatch>
+</IfModule>
 php_flag engine off
 Options -ExecCGI -Indexes

@@ -9,7 +9,10 @@ USE `portfolio_cms`;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS `rate_limits`;
 DROP TABLE IF EXISTS `activity_logs`;
+DROP TABLE IF EXISTS `articles`;
+DROP TABLE IF EXISTS `template_configs`;
 DROP TABLE IF EXISTS `contact_messages`;
 DROP TABLE IF EXISTS `social_links`;
 DROP TABLE IF EXISTS `certifications`;
@@ -21,6 +24,7 @@ DROP TABLE IF EXISTS `skills`;
 DROP TABLE IF EXISTS `about`;
 DROP TABLE IF EXISTS `hero`;
 DROP TABLE IF EXISTS `site_settings`;
+DROP TABLE IF EXISTS `portfolios`;
 DROP TABLE IF EXISTS `admins`;
 
 SET FOREIGN_KEY_CHECKS = 1;
@@ -37,9 +41,35 @@ CREATE TABLE `admins` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 1b. Multi-User Portfolios Table
+CREATE TABLE `portfolios` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL,
+  `owner_name` VARCHAR(140) NOT NULL,
+  `slug` VARCHAR(100) NOT NULL,
+  `email` VARCHAR(160) NOT NULL DEFAULT '',
+  `status` ENUM('draft', 'published') NOT NULL DEFAULT 'published',
+  `published_at` DATETIME NULL DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_portfolios_slug` (`slug`),
+  UNIQUE KEY `uniq_portfolios_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Rate Limits Table
+CREATE TABLE `rate_limits` (
+  `rate_key` VARCHAR(64) NOT NULL,
+  `hits` INT UNSIGNED NOT NULL DEFAULT 1,
+  `expires_at` DATETIME NOT NULL,
+  PRIMARY KEY (`rate_key`),
+  INDEX `idx_rate_exp` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 2. Site Settings Table
 CREATE TABLE `site_settings` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `site_title` VARCHAR(180) NOT NULL,
   `site_description` TEXT NOT NULL,
   `logo_path` VARCHAR(255) NOT NULL DEFAULT 'assets/logo/logo-template.svg',
@@ -56,13 +86,17 @@ CREATE TABLE `site_settings` (
   `show_education` TINYINT(1) NOT NULL DEFAULT 1,
   `show_certifications` TINYINT(1) NOT NULL DEFAULT 1,
   `show_contact_form` TINYINT(1) NOT NULL DEFAULT 1,
+  `active_template` VARCHAR(60) NOT NULL DEFAULT 'modern-folio',
+  `ui_modern_default` TINYINT(1) NOT NULL DEFAULT 1,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  INDEX `idx_site_settings_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 3. Hero Section Table
 CREATE TABLE `hero` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `greeting_prefix` VARCHAR(80) NOT NULL DEFAULT 'Hello! I Am',
   `name` VARCHAR(120) NOT NULL,
   `tagline_prefix` VARCHAR(120) NOT NULL DEFAULT 'A Designer who',
@@ -82,12 +116,14 @@ CREATE TABLE `hero` (
   `cta_text` VARCHAR(80) DEFAULT '',
   `cta_url` VARCHAR(255) DEFAULT '',
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  INDEX `idx_hero_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 4. About Section Table
 CREATE TABLE `about` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `headline_prefix` VARCHAR(180) NOT NULL DEFAULT 'I''m currently looking to join a',
   `headline_highlight` VARCHAR(120) NOT NULL DEFAULT 'cross-functional team',
   `headline_subtext` VARCHAR(255) NOT NULL DEFAULT 'that values improving people''s lives through accessible design',
@@ -96,13 +132,16 @@ CREATE TABLE `about` (
   `illustration_image` VARCHAR(255) NOT NULL DEFAULT 'assets/images/illustration.png',
   `education_summary` TEXT,
   `achievements` TEXT,
+  `bio_nodes` LONGTEXT NULL,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  INDEX `idx_about_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 5. Skills Table
 CREATE TABLE `skills` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `name` VARCHAR(100) NOT NULL,
   `category` VARCHAR(80) NOT NULL DEFAULT 'Technical',
   `icon_path` VARCHAR(255) DEFAULT '',
@@ -112,12 +151,14 @@ CREATE TABLE `skills` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  INDEX `idx_skills_order` (`sort_order`)
+  INDEX `idx_skills_order` (`sort_order`),
+  INDEX `idx_skills_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 6. Projects Table
 CREATE TABLE `projects` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `title` VARCHAR(180) NOT NULL,
   `category` VARCHAR(80) NOT NULL DEFAULT 'UI/UX Design',
   `overview` VARCHAR(255) DEFAULT '',
@@ -126,13 +167,15 @@ CREATE TABLE `projects` (
   `technologies` VARCHAR(255) DEFAULT '',
   `github_url` VARCHAR(255) DEFAULT '',
   `live_url` VARCHAR(255) DEFAULT '',
+  `qr_code_path` VARCHAR(255) DEFAULT '',
   `is_featured` TINYINT(1) NOT NULL DEFAULT 1,
   `sort_order` INT NOT NULL DEFAULT 0,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  INDEX `idx_projects_order` (`sort_order`)
+  INDEX `idx_projects_order` (`sort_order`),
+  INDEX `idx_projects_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 7. Project Images Table
@@ -153,6 +196,7 @@ CREATE TABLE `project_images` (
 -- 8. Experience Table
 CREATE TABLE `experience` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `title` VARCHAR(180) NOT NULL,
   `company_name` VARCHAR(120) DEFAULT '',
   `role` VARCHAR(120) DEFAULT '',
@@ -165,12 +209,14 @@ CREATE TABLE `experience` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  INDEX `idx_experience_order` (`sort_order`)
+  INDEX `idx_experience_order` (`sort_order`),
+  INDEX `idx_experience_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 9. Education Table
 CREATE TABLE `education` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `institution` VARCHAR(180) NOT NULL,
   `university` VARCHAR(180) DEFAULT '',
   `degree` VARCHAR(120) NOT NULL,
@@ -183,12 +229,14 @@ CREATE TABLE `education` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  INDEX `idx_education_order` (`sort_order`)
+  INDEX `idx_education_order` (`sort_order`),
+  INDEX `idx_education_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 10. Certifications Table
 CREATE TABLE `certifications` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `name` VARCHAR(180) NOT NULL,
   `issuing_org` VARCHAR(150) NOT NULL,
   `issue_date` VARCHAR(60) NOT NULL,
@@ -200,12 +248,14 @@ CREATE TABLE `certifications` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  INDEX `idx_certifications_order` (`sort_order`)
+  INDEX `idx_certifications_order` (`sort_order`),
+  INDEX `idx_certifications_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 11. Social Links Table
 CREATE TABLE `social_links` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `platform` VARCHAR(60) NOT NULL,
   `url` VARCHAR(255) NOT NULL,
   `icon_path` VARCHAR(255) DEFAULT '',
@@ -215,19 +265,22 @@ CREATE TABLE `social_links` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  INDEX `idx_social_order` (`sort_order`)
+  INDEX `idx_social_order` (`sort_order`),
+  INDEX `idx_social_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 12. Contact Messages Table
 CREATE TABLE `contact_messages` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 1,
   `sender_name` VARCHAR(120) NOT NULL,
   `sender_email` VARCHAR(150) NOT NULL,
   `subject` VARCHAR(180) DEFAULT '',
   `message` TEXT NOT NULL,
   `is_read` TINYINT(1) NOT NULL DEFAULT 0,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  INDEX `idx_messages_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 13. Activity Logs Table
@@ -243,6 +296,32 @@ CREATE TABLE `activity_logs` (
   CONSTRAINT `fk_activity_admin`
     FOREIGN KEY (`admin_id`) REFERENCES `admins`(`id`)
     ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. Template Configs Table (Template-specific appearance/layout stored separately from content)
+CREATE TABLE `template_configs` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `template_id` VARCHAR(60) NOT NULL UNIQUE,
+  `config_json` LONGTEXT NOT NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. Articles / Blog Table
+CREATE TABLE `articles` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `title` VARCHAR(200) NOT NULL,
+  `summary` TEXT NOT NULL,
+  `article_url` VARCHAR(255) DEFAULT '',
+  `cover_image` VARCHAR(255) DEFAULT '',
+  `reaction_count` INT UNSIGNED NOT NULL DEFAULT 0,
+  `is_featured` TINYINT(1) NOT NULL DEFAULT 0,
+  `sort_order` INT NOT NULL DEFAULT 0,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  INDEX `idx_articles_order` (`sort_order`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
@@ -359,3 +438,10 @@ INSERT INTO `social_links` (`platform`, `url`, `icon_path`, `icon_key`, `sort_or
 -- Initial Activity Log
 INSERT INTO `activity_logs` (`admin_id`, `action`, `module`, `details`) VALUES
 (1, 'Initialize', 'System', 'Initialized Dynamic PHP Portfolio CMS template');
+
+-- Articles Seed
+INSERT INTO `articles` (`title`, `summary`, `article_url`, `cover_image`, `reaction_count`, `is_featured`, `sort_order`, `is_active`) VALUES
+('Modern CSS Architecture & Responsive Patterns', 'Practical CSS custom properties, fluid typography, and accessible layout techniques for scalable web interfaces.', 'https://example.com/', 'templates/devsyedmohsin/assets/images/featured-blog.webp', 128, 1, 1, 1),
+('Building Clean REST APIs in Core PHP', 'Structuring secure PDO queries, input validation, and JSON endpoints without heavy framework overhead.', 'https://example.com/', '', 64, 0, 2, 1),
+('Web Accessibility Checklist for Developers', 'Keyboard navigation, focus traps, semantic landmarks, and color contrast tips every frontend developer can ship today.', 'https://example.com/', '', 92, 0, 3, 1),
+('Optimizing Web Performance & Asset Loading', 'Preloading critical fonts, lazy-loading images, and minimizing layout shifts for fast page loads.', 'https://example.com/', '', 75, 0, 4, 1);

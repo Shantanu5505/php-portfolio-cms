@@ -8,6 +8,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/auth.php';
 $currentAdmin = require_admin_auth(false);
 $pdo = getDB();
+$uid = (int)$currentAdmin['id'];
+ensure_multiuser_schema($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) {
@@ -20,10 +22,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $id = (int)($_POST['id'] ?? 0);
 
     if ($action === 'toggle_read' && $id > 0) {
-        $pdo->prepare('UPDATE contact_messages SET is_read = 1 - is_read WHERE id = ?')->execute([$id]);
+        $pdo->prepare('UPDATE contact_messages SET is_read = 1 - is_read WHERE id = ? AND user_id = ?')->execute([$id, $uid]);
         set_flash('success', 'Message status updated.');
     } elseif ($action === 'delete' && $id > 0) {
-        $pdo->prepare('DELETE FROM contact_messages WHERE id = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM contact_messages WHERE id = ? AND user_id = ?')->execute([$id, $uid]);
         log_activity($pdo, $currentAdmin['id'], 'Delete', 'Messages', 'Deleted contact message #' . $id);
         set_flash('success', 'Message deleted.');
     }
@@ -32,7 +34,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$messages = $pdo->query('SELECT * FROM contact_messages ORDER BY created_at DESC, id DESC')->fetchAll();
+$stMsg = $pdo->prepare('SELECT * FROM contact_messages WHERE user_id = ? ORDER BY created_at DESC, id DESC');
+$stMsg->execute([$uid]);
+$messages = $stMsg->fetchAll();
 
 $pageTitle = 'Contact Messages';
 $activeNav = 'messages';
@@ -70,7 +74,7 @@ require_once __DIR__ . '/includes/layout_start.php';
                 <?php if (!empty($m['subject'])): ?>
                   <strong><?= e($m['subject']) ?></strong><br>
                 <?php endif; ?>
-                <div style="white-space:pre-line; color:#334155;"><?= e($m['message']) ?></div>
+                <div style="white-space:pre-line; color:var(--admin-text);"><?= e($m['message']) ?></div>
               </td>
               <td style="white-space:nowrap; color:var(--admin-muted); font-size:0.8rem;">
                 <?= e(date('M d, Y H:i', strtotime($m['created_at']))) ?>

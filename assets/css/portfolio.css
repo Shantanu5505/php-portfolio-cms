@@ -154,7 +154,7 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 5rem 1.5rem 2.5rem;
+  padding: 8.5rem 1.5rem 3.5rem;
 }
 
 .hero-top-row {
@@ -172,7 +172,7 @@ img {
 
 .hero-avatar-stack {
   position: relative;
-  top: 2.5rem;
+  top: 1rem;
 }
 
 .hero-hello-mobile {
@@ -232,19 +232,20 @@ img {
 .hero-hello-desktop {
   display: none;
   position: relative;
+  margin-bottom: 0.5rem;
 }
 
 .hero-arrow-desktop {
   position: absolute;
-  left: -100px;
-  top: -50px;
-  width: 90px;
+  left: -95px;
+  top: -18px;
+  width: 88px;
   height: auto;
 }
 
 .hero-hello-desktop-box {
   position: relative;
-  bottom: 40px;
+  bottom: 12px;
 }
 
 .hero-tagline-prefix {

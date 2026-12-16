@@ -6,15 +6,17 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
+require_once dirname(__DIR__) . '/includes/qr_generator.php';
 $currentAdmin = require_admin_auth(false);
 $pdo = getDB();
+$uid = (int)$currentAdmin['id'];
 
 $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : 0;
 $editProject = null;
 $editGallery = [];
 if ($editId > 0) {
-    $st = $pdo->prepare('SELECT * FROM projects WHERE id = ?');
-    $st->execute([$editId]);
+    $st = $pdo->prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?');
+    $st->execute([$editId, $uid]);
     $editProject = $st->fetch() ?: null;
     if ($editProject) {
         $gs = $pdo->prepare('SELECT * FROM project_images WHERE project_id = ? ORDER BY sort_order ASC, id ASC');
@@ -34,16 +36,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
-        $st = $pdo->prepare('SELECT title, thumbnail FROM projects WHERE id = ?');
-        $st->execute([$id]);
+        $st = $pdo->prepare('SELECT title, thumbnail, qr_code_path FROM projects WHERE id = ? AND user_id = ?');
+        $st->execute([$id, $uid]);
         if ($row = $st->fetch()) {
             delete_uploaded_file($row['thumbnail']);
+            if (!empty($row['qr_code_path'])) {
+                delete_uploaded_file($row['qr_code_path']);
+            }
             $imgs = $pdo->prepare('SELECT image_path FROM project_images WHERE project_id = ?');
             $imgs->execute([$id]);
             foreach ($imgs->fetchAll() as $im) {
                 delete_uploaded_file($im['image_path']);
             }
-            $pdo->prepare('DELETE FROM projects WHERE id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM projects WHERE id = ? AND user_id = ?')->execute([$id, $uid]);
             log_activity($pdo, $currentAdmin['id'], 'Delete', 'Projects', 'Deleted project: ' . $row['title']);
             set_flash('success', 'Project deleted successfully.');
         }
@@ -54,8 +59,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'delete_gallery_image') {
         $imgId = (int)($_POST['image_id'] ?? 0);
         $projId = (int)($_POST['project_id'] ?? 0);
-        $st = $pdo->prepare('SELECT image_path FROM project_images WHERE id = ? AND project_id = ?');
-        $st->execute([$imgId, $projId]);
+        $st = $pdo->prepare(
+            'SELECT pi.image_path FROM project_images pi INNER JOIN projects p ON pi.project_id = p.id WHERE pi.id = ? AND pi.project_id = ? AND p.user_id = ?'
+        );
+        $st->execute([$imgId, $projId, $uid]);
         if ($row = $st->fetch()) {
             delete_uploaded_file($row['image_path']);
             $pdo->prepare('DELETE FROM project_images WHERE id = ?')->execute([$imgId]);
@@ -84,10 +91,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $thumbnail = 'assets/projects/project-1.png';
+    $oldQrPath = '';
     if ($id > 0) {
-        $st = $pdo->prepare('SELECT thumbnail FROM projects WHERE id = ?');
-        $st->execute([$id]);
-        $thumbnail = (string)($st->fetchColumn() ?: $thumbnail);
+        $st = $pdo->prepare('SELECT thumbnail, qr_code_path FROM projects WHERE id = ? AND user_id = ?');
+        $st->execute([$id, $uid]);
+        $existingProj = $st->fetch();
+        if ($existingProj) {
+            $thumbnail = (string)($existingProj['thumbnail'] ?: $thumbnail);
+            $oldQrPath = (string)($existingProj['qr_code_path'] ?? '');
+        }
     }
 
     if (!empty($_FILES['thumbnail']['name'])) {
@@ -104,34 +116,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // Automatically convert Live Demo URL (or GitHub URL fallback) into a backend scannable QR SVG
+    $qrTargetUrl = '';
+    if ($liveUrl !== '' && $liveUrl !== '#') {
+        $qrTargetUrl = $liveUrl;
+    } elseif ($githubUrl !== '' && $githubUrl !== '#') {
+        $qrTargetUrl = $githubUrl;
+    }
+
+    $qrCodePath = '';
+    if ($qrTargetUrl !== '') {
+        $qrRes = generate_and_save_project_qr($qrTargetUrl, 'projects');
+        if ($qrRes['ok']) {
+            $qrCodePath = $qrRes['path'];
+        }
+    }
+    if ($oldQrPath !== '') {
+        delete_uploaded_file($oldQrPath);
+    }
+
     if ($id > 0) {
         $st = $pdo->prepare(
             'UPDATE projects SET
                 title = ?, category = ?, overview = ?, description = ?, thumbnail = ?,
-                technologies = ?, github_url = ?, live_url = ?, is_featured = ?, is_active = ?
-             WHERE id = ?'
+                technologies = ?, github_url = ?, live_url = ?, qr_code_path = ?, is_featured = ?, is_active = ?
+             WHERE id = ? AND user_id = ?'
         );
         $st->execute([
             $title, $category, $overview, $description, $thumbnail,
-            $technologies, $githubUrl, $liveUrl, $isFeatured, $isActive, $id
+            $technologies, $githubUrl, $liveUrl, $qrCodePath, $isFeatured, $isActive, $id, $uid
         ]);
         $projectId = $id;
         log_activity($pdo, $currentAdmin['id'], 'Update', 'Projects', 'Updated project: ' . $title);
-        set_flash('success', 'Project updated successfully.');
+        set_flash('success', $qrCodePath !== '' ? 'Project updated and scannable QR code generated.' : 'Project updated successfully.');
     } else {
-        $nextOrder = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM projects')->fetchColumn();
+        $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM projects WHERE user_id = ?');
+        $stOrd->execute([$uid]);
+        $nextOrder = (int)$stOrd->fetchColumn();
         $st = $pdo->prepare(
             'INSERT INTO projects
-                (title, category, overview, description, thumbnail, technologies, github_url, live_url, is_featured, sort_order, is_active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                (user_id, title, category, overview, description, thumbnail, technologies, github_url, live_url, qr_code_path, is_featured, sort_order, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $st->execute([
-            $title, $category, $overview, $description, $thumbnail,
-            $technologies, $githubUrl, $liveUrl, $isFeatured, $nextOrder, $isActive
+            $uid, $title, $category, $overview, $description, $thumbnail,
+            $technologies, $githubUrl, $liveUrl, $qrCodePath, $isFeatured, $nextOrder, $isActive
         ]);
         $projectId = (int)$pdo->lastInsertId();
         log_activity($pdo, $currentAdmin['id'], 'Create', 'Projects', 'Added project: ' . $title);
-        set_flash('success', 'New project added.');
+        set_flash('success', $qrCodePath !== '' ? 'New project added with scannable QR code.' : 'New project added.');
     }
 
     // Handle multiple gallery screenshots upload
@@ -162,7 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$projects = get_projects($pdo, false);
+$projects = get_projects($pdo, false, $uid);
 
 $pageTitle = 'Projects Management';
 $activeNav = 'projects';
@@ -212,10 +245,21 @@ require_once __DIR__ . '/includes/layout_start.php';
         <input type="text" name="github_url" class="form-control" placeholder="https://github.com/..." value="<?= e($editProject['github_url'] ?? '') ?>">
       </div>
       <div class="form-group">
-        <label>Live Demo / Project URL</label>
+        <label>Live Demo / Project URL (Auto-Converts to QR Code)</label>
         <input type="text" name="live_url" class="form-control" placeholder="https://..." value="<?= e($editProject['live_url'] ?? '') ?>">
+        <span class="form-hint">Saving generates a scannable QR code on the backend so mobile visitors open this link directly.</span>
       </div>
     </div>
+
+    <?php if (!empty($editProject['qr_code_path']) && is_file(ROOT_PATH . '/' . $editProject['qr_code_path'])): ?>
+      <div style="display:flex; align-items:center; gap:14px; padding:12px 14px; margin-bottom:16px; border:1px solid var(--admin-border); border-radius:12px; background:var(--admin-surface-soft);">
+        <img src="<?= e(asset_url($editProject['qr_code_path'])) ?>" alt="Project QR Code" style="width:68px; height:68px; border-radius:8px; background:#fff; padding:4px;">
+        <div>
+          <strong style="font-size:0.86rem; display:block;">Auto-Generated Backend QR Code</strong>
+          <span style="font-size:0.78rem; color:var(--admin-muted);">Scanning opens: <?= e((!empty($editProject['live_url']) && $editProject['live_url'] !== '#') ? $editProject['live_url'] : ($editProject['github_url'] ?? '')) ?></span>
+        </div>
+      </div>
+    <?php endif; ?>
 
     <div class="grid-2">
       <div class="form-group">
@@ -242,10 +286,7 @@ require_once __DIR__ . '/includes/layout_start.php';
     </div>
 
     <div style="display:flex; gap:22px; margin-bottom:16px; flex-wrap:wrap;">
-      <label class="checkbox-row">
-        <input type="checkbox" name="is_featured" value="1" <?= (!isset($editProject['is_featured']) || (int)$editProject['is_featured'] === 1) ? 'checked' : '' ?>>
-        Mark as Featured Project
-      </label>
+      <input type="hidden" name="is_featured" value="1">
       <label class="checkbox-row">
         <input type="checkbox" name="is_active" value="1" <?= (!isset($editProject['is_active']) || (int)$editProject['is_active'] === 1) ? 'checked' : '' ?>>
         Visible on public portfolio
@@ -319,6 +360,9 @@ require_once __DIR__ . '/includes/layout_start.php';
             </div>
           </div>
           <div class="item-actions">
+            <?php if (!empty($p['qr_code_path']) && is_file(ROOT_PATH . '/' . $p['qr_code_path'])): ?>
+              <img src="<?= e(asset_url($p['qr_code_path'])) ?>" alt="QR" title="Scannable QR Code" style="width:34px; height:34px; border-radius:6px; background:#fff; padding:2px; border:1px solid var(--admin-border);">
+            <?php endif; ?>
             <a href="<?= e(app_url('admin/projects.php?edit=' . (int)$p['id'])) ?>" class="btn btn-secondary btn-sm">Edit</a>
             <form method="POST" onsubmit="return confirm('Delete this project and its screenshots?');" style="margin:0;">
               <?= csrf_field() ?>

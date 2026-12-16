@@ -8,12 +8,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/auth.php';
 $currentAdmin = require_admin_auth(false);
 $pdo = getDB();
+$uid = (int)$currentAdmin['id'];
 
 $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : 0;
 $editCert = null;
 if ($editId > 0) {
-    $st = $pdo->prepare('SELECT * FROM certifications WHERE id = ?');
-    $st->execute([$editId]);
+    $st = $pdo->prepare('SELECT * FROM certifications WHERE id = ? AND user_id = ?');
+    $st->execute([$editId, $uid]);
     $editCert = $st->fetch() ?: null;
 }
 
@@ -28,11 +29,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
-        $st = $pdo->prepare('SELECT name, file_path FROM certifications WHERE id = ?');
-        $st->execute([$id]);
+        $st = $pdo->prepare('SELECT name, file_path FROM certifications WHERE id = ? AND user_id = ?');
+        $st->execute([$id, $uid]);
         if ($row = $st->fetch()) {
             delete_uploaded_file($row['file_path']);
-            $pdo->prepare('DELETE FROM certifications WHERE id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM certifications WHERE id = ? AND user_id = ?')->execute([$id, $uid]);
             log_activity($pdo, $currentAdmin['id'], 'Delete', 'Certifications', 'Deleted certificate: ' . $row['name']);
             set_flash('success', 'Certificate deleted.');
         }
@@ -56,8 +57,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $filePath = '';
     $fileType = 'url';
     if ($id > 0) {
-        $st = $pdo->prepare('SELECT file_path, file_type FROM certifications WHERE id = ?');
-        $st->execute([$id]);
+        $st = $pdo->prepare('SELECT file_path, file_type FROM certifications WHERE id = ? AND user_id = ?');
+        $st->execute([$id, $uid]);
         if ($cur = $st->fetch()) {
             $filePath = (string)$cur['file_path'];
             $fileType = (string)$cur['file_type'];
@@ -85,17 +86,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($id > 0) {
         $st = $pdo->prepare(
-            'UPDATE certifications SET name = ?, issuing_org = ?, issue_date = ?, credential_url = ?, file_path = ?, file_type = ?, is_active = ? WHERE id = ?'
+            'UPDATE certifications SET name = ?, issuing_org = ?, issue_date = ?, credential_url = ?, file_path = ?, file_type = ?, is_active = ? WHERE id = ? AND user_id = ?'
         );
-        $st->execute([$name, $issuingOrg, $issueDate, $credentialUrl, $filePath, $fileType, $isActive, $id]);
+        $st->execute([$name, $issuingOrg, $issueDate, $credentialUrl, $filePath, $fileType, $isActive, $id, $uid]);
         log_activity($pdo, $currentAdmin['id'], 'Update', 'Certifications', 'Updated certificate: ' . $name);
         set_flash('success', 'Certificate updated.');
     } else {
-        $nextOrder = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM certifications')->fetchColumn();
+        $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM certifications WHERE user_id = ?');
+        $stOrd->execute([$uid]);
+        $nextOrder = (int)$stOrd->fetchColumn();
         $st = $pdo->prepare(
-            'INSERT INTO certifications (name, issuing_org, issue_date, credential_url, file_path, file_type, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO certifications (user_id, name, issuing_org, issue_date, credential_url, file_path, file_type, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $st->execute([$name, $issuingOrg, $issueDate, $credentialUrl, $filePath, $fileType, $nextOrder, $isActive]);
+        $st->execute([$uid, $name, $issuingOrg, $issueDate, $credentialUrl, $filePath, $fileType, $nextOrder, $isActive]);
         log_activity($pdo, $currentAdmin['id'], 'Create', 'Certifications', 'Added certificate: ' . $name);
         set_flash('success', 'New certificate added.');
     }
@@ -104,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$certs = get_certifications($pdo, false);
+$certs = get_certifications($pdo, false, $uid);
 
 $pageTitle = 'Certifications Management';
 $activeNav = 'certifications';

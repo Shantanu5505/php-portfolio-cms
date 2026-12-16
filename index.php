@@ -6,21 +6,111 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/functions.php';
+ensure_session();
+csrf_token();
 
 $pdo = getDB();
-$settings       = get_site_settings($pdo);
-$hero           = get_hero($pdo);
-$about          = get_about($pdo);
-$experiences    = get_experience($pdo, true);
-$projects       = get_projects($pdo, true);
-$skills         = !empty($settings['show_skills']) ? get_skills($pdo, true) : [];
-$education      = !empty($settings['show_education']) ? get_education($pdo, true) : [];
-$certifications = !empty($settings['show_certifications']) ? get_certifications($pdo, true) : [];
-$socialLinks    = get_social_links($pdo, true);
+$portfolioOwner = resolve_public_portfolio_owner($pdo);
+if (!empty($portfolioOwner['platform_landing'])) {
+    ?>
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>CreatePortfolio — Build &amp; Publish Your Developer Portfolio</title>
+      <link rel="icon" href="<?= e(asset_url('assets/images/favicon.ico')) ?>">
+      <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600;800&family=Geist+Mono:wght@500;700&display=swap" rel="stylesheet">
+      <style>
+        body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; background:#090810; color:#F8FAFC; font-family:'Geist',sans-serif; }
+        .card { max-width:540px; width:100%; border:1px solid rgba(167,139,250,0.24); border-radius:20px; padding:38px 32px; background:#12101C; text-align:center; }
+        .tag { font-family:'Geist Mono',monospace; font-size:0.75rem; color:#22D3EE; letter-spacing:0.08em; text-transform:uppercase; }
+        h1 { margin:12px 0 10px; font-size:1.85rem; }
+        p { margin:0 0 24px; color:#A1A1AA; font-size:0.95rem; line-height:1.55; }
+        .actions { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+        a { padding:11px 20px; border-radius:10px; font-size:0.88rem; font-weight:600; text-decoration:none; }
+        .btn1 { background:linear-gradient(135deg,#7C3AED,#6366F1); color:#fff; }
+        .btn2 { border:1px solid rgba(167,139,250,0.3); color:#F8FAFC; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="tag">Multi-User Portfolio Platform</div>
+        <h1>Launch Your Portfolio at /p/your-name</h1>
+        <p>Create your account, customize your Hero, Skills, Projects with auto-QR codes, Experience timelines, and publish your personal URL in minutes.</p>
+        <div class="actions">
+          <a href="<?= e(app_url('admin/register.php')) ?>" class="btn1">Create Your Portfolio</a>
+          <a href="<?= e(app_url('admin/login.php')) ?>" class="btn2">Sign In</a>
+        </div>
+      </div>
+    </body>
+    </html>
+    <?php
+    exit;
+}
+if (!empty($portfolioOwner['not_found'])) {
+    http_response_code(404);
+    ?>
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Portfolio Not Found</title>
+      <link rel="icon" href="<?= e(asset_url('assets/images/favicon.ico')) ?>">
+      <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600;800&family=Geist+Mono:wght@500;700&display=swap" rel="stylesheet">
+      <style>
+        body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; background:#090810; color:#F8FAFC; font-family:'Geist',sans-serif; }
+        .card { max-width:460px; width:100%; border:1px solid rgba(167,139,250,0.22); border-radius:20px; padding:34px 28px; background:#12101C; text-align:center; }
+        .tag { font-family:'Geist Mono',monospace; font-size:0.75rem; color:#22D3EE; letter-spacing:0.08em; text-transform:uppercase; }
+        h1 { margin:10px 0 8px; font-size:1.6rem; }
+        p { margin:0 0 22px; color:#A1A1AA; font-size:0.92rem; line-height:1.5; }
+        .actions { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+        a { padding:10px 18px; border-radius:10px; font-size:0.86rem; font-weight:600; text-decoration:none; }
+        .btn1 { background:linear-gradient(135deg,#7C3AED,#6366F1); color:#fff; }
+        .btn2 { border:1px solid rgba(167,139,250,0.3); color:#F8FAFC; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="tag">404 // Unknown or Unpublished Handle</div>
+        <h1>Portfolio /p/<?= e($portfolioOwner['slug'] ?: $portfolioOwner['username']) ?> not found</h1>
+        <p>This portfolio does not exist or is currently saved as a private draft.</p>
+        <div class="actions">
+          <a href="<?= e(app_url('admin/register.php')) ?>" class="btn1">Create Your Portfolio</a>
+          <a href="<?= e(app_url('')) ?>" class="btn2">Go to Main Showcase</a>
+        </div>
+      </div>
+    </body>
+    </html>
+    <?php
+    exit;
+}
+$portfolioUserId = (int)$portfolioOwner['id'];
+$portfolioId = (int)($portfolioOwner['portfolio_id'] ?? 0);
+$portfolioSlug = (string)($portfolioOwner['slug'] ?? '');
+$portfolioUsername = (string)($portfolioOwner['username'] ?? '');
+$isPreviewMode = !empty($portfolioOwner['is_preview']);
+
+$settings       = get_site_settings($pdo, $portfolioUserId);
+$hero           = get_hero($pdo, $portfolioUserId);
+$about          = get_about($pdo, $portfolioUserId);
+$experiences    = get_experience($pdo, true, $portfolioUserId);
+$projects       = get_projects($pdo, true, $portfolioUserId);
+$skills         = !empty($settings['show_skills']) ? get_skills($pdo, true, $portfolioUserId) : [];
+$education      = !empty($settings['show_education']) ? get_education($pdo, true, $portfolioUserId) : [];
+$certifications = !empty($settings['show_certifications']) ? get_certifications($pdo, true, $portfolioUserId) : [];
+$socialLinks    = get_social_links($pdo, true, $portfolioUserId);
 
 $typingRoles = json_decode((string)($hero['typing_roles'] ?? '[]'), true);
 if (!is_array($typingRoles) || empty($typingRoles)) {
-    $typingRoles = ['Software Engineer', 'UI/UX Designer', 'React Native Developer'];
+    $typingRoles = ['Software Engineer', 'UI/UX Designer', 'Full-Stack Developer'];
+}
+
+$activeTemplate = (string)($_GET['tpl'] ?? ($settings['active_template'] ?? 'modern-folio'));
+if ($activeTemplate !== 'figma-portfolio') {
+    require __DIR__ . '/templates/modern-folio/index.php';
+    exit;
 }
 
 require_once __DIR__ . '/includes/header.php';

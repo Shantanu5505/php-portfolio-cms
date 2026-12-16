@@ -8,12 +8,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/auth.php';
 $currentAdmin = require_admin_auth(false);
 $pdo = getDB();
+$uid = (int)$currentAdmin['id'];
 
 $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : 0;
 $editSocial = null;
 if ($editId > 0) {
-    $st = $pdo->prepare('SELECT * FROM social_links WHERE id = ?');
-    $st->execute([$editId]);
+    $st = $pdo->prepare('SELECT * FROM social_links WHERE id = ? AND user_id = ?');
+    $st->execute([$editId, $uid]);
     $editSocial = $st->fetch() ?: null;
 }
 
@@ -28,11 +29,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
-        $st = $pdo->prepare('SELECT platform, icon_path FROM social_links WHERE id = ?');
-        $st->execute([$id]);
+        $st = $pdo->prepare('SELECT platform, icon_path FROM social_links WHERE id = ? AND user_id = ?');
+        $st->execute([$id, $uid]);
         if ($row = $st->fetch()) {
             delete_uploaded_file($row['icon_path']);
-            $pdo->prepare('DELETE FROM social_links WHERE id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM social_links WHERE id = ? AND user_id = ?')->execute([$id, $uid]);
             log_activity($pdo, $currentAdmin['id'], 'Delete', 'Social Links', 'Removed social link: ' . $row['platform']);
             set_flash('success', 'Social link removed.');
         }
@@ -54,8 +55,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $iconPath = '';
     if ($id > 0) {
-        $st = $pdo->prepare('SELECT icon_path FROM social_links WHERE id = ?');
-        $st->execute([$id]);
+        $st = $pdo->prepare('SELECT icon_path FROM social_links WHERE id = ? AND user_id = ?');
+        $st->execute([$id, $uid]);
         $iconPath = (string)($st->fetchColumn() ?: '');
     }
 
@@ -78,17 +79,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($id > 0) {
         $st = $pdo->prepare(
-            'UPDATE social_links SET platform = ?, url = ?, icon_path = ?, icon_key = ?, is_active = ? WHERE id = ?'
+            'UPDATE social_links SET platform = ?, url = ?, icon_path = ?, icon_key = ?, is_active = ? WHERE id = ? AND user_id = ?'
         );
-        $st->execute([$platform, $url, $iconPath, $iconKey, $isActive, $id]);
+        $st->execute([$platform, $url, $iconPath, $iconKey, $isActive, $id, $uid]);
         log_activity($pdo, $currentAdmin['id'], 'Update', 'Social Links', 'Updated social link: ' . $platform);
         set_flash('success', 'Social link updated.');
     } else {
-        $nextOrder = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM social_links')->fetchColumn();
+        $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM social_links WHERE user_id = ?');
+        $stOrd->execute([$uid]);
+        $nextOrder = (int)$stOrd->fetchColumn();
         $st = $pdo->prepare(
-            'INSERT INTO social_links (platform, url, icon_path, icon_key, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO social_links (user_id, platform, url, icon_path, icon_key, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)'
         );
-        $st->execute([$platform, $url, $iconPath, $iconKey, $nextOrder, $isActive]);
+        $st->execute([$uid, $platform, $url, $iconPath, $iconKey, $nextOrder, $isActive]);
         log_activity($pdo, $currentAdmin['id'], 'Create', 'Social Links', 'Added social link: ' . $platform);
         set_flash('success', 'Social link added.');
     }
@@ -97,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$links = get_social_links($pdo, false);
+$links = get_social_links($pdo, false, $uid);
 $iconOptions = ['instagram', 'github', 'linkedin', 'twitter', 'dribbble', 'behance', 'youtube', 'globe'];
 
 $pageTitle = 'Social Links';

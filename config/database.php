@@ -6,6 +6,11 @@
 
 declare(strict_types=1);
 
+if (php_sapi_name() !== 'cli') {
+    @ini_set('display_errors', '0');
+    @ini_set('log_errors', '1');
+}
+
 $envUrl = getenv('MYSQL_URL') ?: (getenv('DATABASE_URL') ?: '');
 if ($envUrl !== '' && ($parsedUrl = parse_url($envUrl)) !== false && !empty($parsedUrl['host'])) {
     define('DB_HOST', $parsedUrl['host']);

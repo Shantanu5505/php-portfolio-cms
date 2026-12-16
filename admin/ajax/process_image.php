@@ -4,6 +4,7 @@
  */
 
 declare(strict_types=1);
+@set_time_limit(90);
 
 require_once dirname(__DIR__) . '/includes/auth.php';
 require_once dirname(__DIR__, 2) . '/includes/media_processor.php';
@@ -54,6 +55,15 @@ if (empty($_FILES['image']['name'])) {
 $up = handle_file_upload($_FILES['image'], $subdir, 'image', 8388608);
 if (!$up['ok']) {
     json_response(['ok' => false, 'error' => $up['error'] ?? 'Upload failed.'], 422);
+}
+
+// Allow pre-segmented client-side neural PNG cutouts to save directly without re-running flood-fill
+if ($mode === 'save_cutout') {
+    json_response([
+        'ok'   => true,
+        'path' => $up['path'],
+        'url'  => asset_url($up['path']),
+    ]);
 }
 
 $srcFull = ROOT_PATH . '/' . $up['path'];

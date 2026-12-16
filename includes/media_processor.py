@@ -1,26 +1,160 @@
 #!/usr/bin/env python3
 """
 Media Processor for Dynamic PHP Portfolio CMS
-1. remove_bg: Automatic border-aware background removal with soft alpha matting.
+1. remove_bg: Neural ONNX portrait/subject segmentation (silueta.onnx) with soft alpha matte,
+   hole-filling, and anti-halo decontamination; safe border-flood fallback if ONNX is absent.
 2. computerize_signature: Removes paper/background via adaptive local thresholding,
    smooths pen strokes, and traces smooth Bezier SVG vector paths.
 """
 
+import os
 import sys
 import json
 from collections import deque
 import numpy as np
 from PIL import Image, ImageFilter
 
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "silueta.onnx")
+
+
+def _morph_close_open(mask_bool: np.ndarray, size: int = 3) -> np.ndarray:
+    """Fast C-level morphological closing (fills holes) then opening (removes specks)."""
+    m_img = Image.fromarray((mask_bool.astype(np.uint8) * 255), "L")
+    m_img = m_img.filter(ImageFilter.MaxFilter(size)).filter(ImageFilter.MinFilter(size))
+    m_img = m_img.filter(ImageFilter.MinFilter(size)).filter(ImageFilter.MaxFilter(size))
+    return np.array(m_img, dtype=np.uint8) > 127
+
+
+def _run_onnx_segmentation(rgb_img: Image.Image) -> np.ndarray | None:
+    """Run local silueta.onnx model and return float32 alpha matte [0..255] at original size."""
+    if not os.path.isfile(MODEL_PATH):
+        return None
+    try:
+        import onnxruntime as ort
+    except Exception:
+        return None
+
+    w, h = rgb_img.size
+    inp_size = (320, 320)
+    resized = rgb_img.resize(inp_size, Image.Resampling.LANCZOS)
+    arr = np.array(resized, dtype=np.float32)
+    max_val = float(np.max(arr))
+    if max_val <= 1e-6:
+        return None
+    arr = arr / max_val
+    # ImageNet mean/std normalization matching U2Net / Silueta training
+    mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+    std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+    norm = (arr - mean) / std
+    chw = np.transpose(norm, (2, 0, 1))[None, :, :, :].astype(np.float32)
+
+    sess = ort.InferenceSession(MODEL_PATH, providers=["CPUExecutionProvider"])
+    input_name = sess.get_inputs()[0].name
+    outputs = sess.run(None, {input_name: chw})
+    pred = np.squeeze(outputs[0]).astype(np.float32)
+    pmin, pmax = float(np.min(pred)), float(np.max(pred))
+    if pmax - pmin > 1e-6:
+        pred = (pred - pmin) / (pmax - pmin)
+    else:
+        pred = np.zeros_like(pred)
+
+    # Tighten confident foreground so interior clothes/ties/suits are 100% opaque (alpha=255)
+    # and never washed out by background color decontamination.
+    core_bin = _morph_close_open(pred > 0.40, size=5)
+    core_img = Image.fromarray((core_bin.astype(np.uint8) * 255), "L")
+    # Fill any tiny residual interior pinholes cleanly
+    filled = np.array(core_img.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5)), dtype=np.uint8) > 127
+
+    matte = np.where(filled, 1.0, np.clip((pred - 0.25) / 0.28, 0.0, 1.0))
+    matte[pred < 0.18] = 0.0
+
+    matte_img = Image.fromarray((matte * 255.0).astype(np.uint8), "L")
+    alpha_up = matte_img.resize((w, h), Image.Resampling.BICUBIC)
+    alpha_up = alpha_up.filter(ImageFilter.GaussianBlur(radius=0.65))
+    alpha_arr = np.array(alpha_up, dtype=np.float32)
+    # Lock solid foreground interior strictly to 255 so colors/suits remain untouched
+    alpha_arr = np.where(alpha_arr >= 215.0, 255.0, np.where(alpha_arr <= 18.0, 0.0, alpha_arr))
+    return alpha_arr
+
+
+def _fallback_portrait_matte(rgb_img: Image.Image, tolerance: float) -> tuple[np.ndarray, np.ndarray]:
+    """Portrait-safe fallback when ONNX is unavailable: seeds top/sides only (never torso bottom)."""
+    w, h = rgb_img.size
+    work_dim = 360
+    scale_w = min(1.0, work_dim / max(w, h))
+    ww = max(32, int(w * scale_w))
+    wh = max(32, int(h * scale_w))
+    w_rgb = np.array(rgb_img.resize((ww, wh), Image.Resampling.BILINEAR), dtype=np.float32)
+
+    gray = w_rgb @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    gx = np.abs(np.pad(gray[:, 2:] - gray[:, :-2], ((0, 0), (1, 1))))
+    gy = np.abs(np.pad(gray[2:, :] - gray[:-2, :], ((1, 1), (0, 0))))
+    grad = np.sqrt(gx * gx + gy * gy)
+
+    # Sample top & upper-side margins ONLY (never bottom torso edge)
+    b = max(3, min(10, min(ww, wh) // 18))
+    patches = []
+    for x0, x1 in ((0, ww // 3), (ww // 3, (2 * ww) // 3), ((2 * ww) // 3, ww)):
+        patches.append(np.median(w_rgb[:b, x0:x1, :].reshape(-1, 3), axis=0))
+    for y0, y1 in ((0, wh // 3), (wh // 3, int(wh * 0.68))):
+        patches.append(np.median(w_rgb[y0:y1, :b, :].reshape(-1, 3), axis=0))
+        patches.append(np.median(w_rgb[y0:y1, -b:, :].reshape(-1, 3), axis=0))
+
+    palette = np.unique(np.round(np.array(patches, dtype=np.float32) / 4.0) * 4.0, axis=0)
+    weights = np.array([0.30, 0.58, 0.12], dtype=np.float32)
+    dists = np.stack([np.sqrt(((w_rgb - p) ** 2) @ weights) for p in palette], axis=0)
+    dist = np.min(dists, axis=0)
+
+    edge_penalty = np.clip(grad - 15.0, 0.0, 50.0) * 0.72
+    candidate = (dist + edge_penalty) <= (tolerance + 8.0)
+
+    bg_mask = np.zeros((wh, ww), dtype=bool)
+    q = deque()
+    for x in range(ww):
+        if candidate[0, x]:
+            bg_mask[0, x] = True
+            q.append((0, x))
+    for y in range(int(wh * 0.78)):
+        if candidate[y, 0] and not bg_mask[y, 0]:
+            bg_mask[y, 0] = True
+            q.append((y, 0))
+        if candidate[y, ww - 1] and not bg_mask[y, ww - 1]:
+            bg_mask[y, ww - 1] = True
+            q.append((y, ww - 1))
+
+    while q:
+        cy, cx = q.popleft()
+        if cy > 0 and not bg_mask[cy - 1, cx] and candidate[cy - 1, cx]:
+            bg_mask[cy - 1, cx] = True
+            q.append((cy - 1, cx))
+        if cy + 1 < wh and not bg_mask[cy + 1, cx] and candidate[cy + 1, cx]:
+            bg_mask[cy + 1, cx] = True
+            q.append((cy + 1, cx))
+        if cx > 0 and not bg_mask[cy, cx - 1] and candidate[cy, cx - 1]:
+            bg_mask[cy, cx - 1] = True
+            q.append((cy, cx - 1))
+        if cx + 1 < ww and not bg_mask[cy, cx + 1] and candidate[cy, cx + 1]:
+            bg_mask[cy, cx + 1] = True
+            q.append((cy, cx + 1))
+
+    fg_mask = _morph_close_open(~bg_mask, size=3)
+    fg_img = Image.fromarray((fg_mask.astype(np.uint8) * 255), "L")
+    fg_eroded = np.array(fg_img.filter(ImageFilter.MinFilter(3)), dtype=np.float32) / 255.0
+    fg_soft = (fg_mask.astype(np.float32) * 0.65 + fg_eroded * 0.35) * 255.0
+
+    alpha_up = Image.fromarray(fg_soft.astype(np.uint8), "L").resize((w, h), Image.Resampling.BICUBIC)
+    alpha_up = alpha_up.filter(ImageFilter.GaussianBlur(radius=0.8))
+    return np.array(alpha_up, dtype=np.float32), np.median(palette, axis=0)
+
 
 def remove_bg(input_path: str, output_path: str, tolerance: float = 40.0) -> dict:
     img = Image.open(input_path).convert("RGBA")
     w, h = img.size
 
-    # Limit max dimension for fast, crisp processing
-    max_dim = 1400
-    if max(w, h) > max_dim:
-        scale = max_dim / max(w, h)
+    # Cap output at crisp 1100px for high quality and fast encoding
+    max_out = 1100
+    if max(w, h) > max_out:
+        scale = max_out / max(w, h)
         img = img.resize((int(w * scale), int(h * scale)), Image.Resampling.LANCZOS)
         w, h = img.size
 
@@ -28,86 +162,53 @@ def remove_bg(input_path: str, output_path: str, tolerance: float = 40.0) -> dic
     rgb = arr[:, :, :3]
     orig_alpha = arr[:, :, 3]
 
-    # If image already has substantial transparency, preserve and refine lightly
+    # Preserve already-transparent images
     if np.mean(orig_alpha < 250) > 0.12:
-        img.save(output_path, "PNG")
+        img.save(output_path, "PNG", compress_level=3)
         return {"ok": True, "width": w, "height": h, "mode": "preserved-alpha"}
 
-    # Sample outer 6px border band to estimate background color(s)
-    band = max(4, min(12, min(w, h) // 25))
+    rgb_img = img.convert("RGB")
+    mode = "removed-bg-onnx"
+    alpha_arr = _run_onnx_segmentation(rgb_img)
+
+    # Estimate studio border background average for clean edge decontamination
     border_pixels = np.concatenate([
-        rgb[:band, :, :].reshape(-1, 3),
-        rgb[-band:, :, :].reshape(-1, 3),
-        rgb[:, :band, :].reshape(-1, 3),
-        rgb[:, -band:, :].reshape(-1, 3),
+        rgb[0:6, :, :].reshape(-1, 3),
+        rgb[:, 0:6, :].reshape(-1, 3),
+        rgb[:, -6:, :].reshape(-1, 3),
     ], axis=0)
+    bg_avg = np.median(border_pixels, axis=0)
 
-    # 2-cluster split on border luminance to handle subtle studio gradients
-    lum = border_pixels @ np.array([0.299, 0.587, 0.114])
-    med_lum = np.median(lum)
-    c1 = np.median(border_pixels[lum <= med_lum], axis=0) if np.any(lum <= med_lum) else np.median(border_pixels, axis=0)
-    c2 = np.median(border_pixels[lum >= med_lum], axis=0) if np.any(lum >= med_lum) else c1
+    if alpha_arr is None or float(np.mean(alpha_arr > 127)) < 0.03:
+        mode = "removed-bg-fallback"
+        alpha_arr, bg_avg = _fallback_portrait_matte(rgb_img, tolerance)
 
-    # Perceptual color distance to closest border cluster
-    d1 = np.sqrt(((rgb - c1) ** 2) @ np.array([0.30, 0.59, 0.11]))
-    d2 = np.sqrt(((rgb - c2) ** 2) @ np.array([0.30, 0.59, 0.11]))
-    dist = np.minimum(d1, d2)
+    # Gentle anti-halo color decontamination on semi-transparent fringe only
+    boundary = (alpha_arr > 10.0) & (alpha_arr < 238.0)
+    decon_rgb = rgb.copy()
+    if np.any(boundary):
+        a_norm = np.clip(alpha_arr[boundary][:, None] / 255.0, 0.30, 0.98)
+        est_fg = np.clip((rgb[boundary] - (1.0 - a_norm) * bg_avg) / a_norm, 0.0, 255.0)
+        decon_rgb[boundary] = est_fg * 0.68 + rgb[boundary] * 0.32
 
-    # Border-connected flood fill so interior white/light details are protected
-    candidate = dist <= (tolerance + 14.0)
-    bg_mask = np.zeros((h, w), dtype=bool)
-    q = deque()
-
-    for x in range(w):
-        if candidate[0, x]:
-            bg_mask[0, x] = True
-            q.append((0, x))
-        if candidate[h - 1, x] and not bg_mask[h - 1, x]:
-            bg_mask[h - 1, x] = True
-            q.append((h - 1, x))
-    for y in range(h):
-        if candidate[y, 0] and not bg_mask[y, 0]:
-            bg_mask[y, 0] = True
-            q.append((y, 0))
-        if candidate[y, w - 1] and not bg_mask[y, w - 1]:
-            bg_mask[y, w - 1] = True
-            q.append((y, w - 1))
-
-    while q:
-        cy, cx = q.popleft()
-        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
-            if 0 <= ny < h and 0 <= nx < w and not bg_mask[ny, nx] and candidate[ny, nx]:
-                bg_mask[ny, nx] = True
-                q.append((ny, nx))
-
-    # Build soft alpha mask
-    alpha = np.where(bg_mask, 0.0, 255.0)
-    # Feather transition zone for pixels near tolerance threshold
-    edge_zone = bg_mask & (dist > (tolerance - 10.0))
-    soft_val = np.clip((dist - (tolerance - 10.0)) / 24.0, 0.0, 1.0) * 255.0
-    alpha = np.where(edge_zone, soft_val * 0.35, alpha)
-
-    alpha_img = Image.fromarray(alpha.astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(radius=1.1))
-    alpha_arr = np.array(alpha_img, dtype=np.uint8)
-
-    out_arr = arr.astype(np.uint8)
-    out_arr[:, :, 3] = np.minimum(out_arr[:, :, 3], alpha_arr)
+    out_arr = np.zeros((h, w, 4), dtype=np.uint8)
+    out_arr[:, :, :3] = decon_rgb.astype(np.uint8)
+    out_arr[:, :, 3] = np.minimum(orig_alpha, alpha_arr).astype(np.uint8)
     out_img = Image.fromarray(out_arr, "RGBA")
 
-    # Trim excess transparent margin while keeping small padding
+    # Trim excess transparent margin while keeping clean padding
     bbox = out_img.getbbox()
     if bbox:
-        pad = 8
-        crop_box = (
+        pad = 10
+        out_img = out_img.crop((
             max(0, bbox[0] - pad),
             max(0, bbox[1] - pad),
             min(w, bbox[2] + pad),
             min(h, bbox[3] + pad),
-        )
-        out_img = out_img.crop(crop_box)
+        ))
 
-    out_img.save(output_path, "PNG")
-    return {"ok": True, "width": out_img.width, "height": out_img.height, "mode": "removed-bg"}
+    out_img.save(output_path, "PNG", compress_level=3)
+    return {"ok": True, "width": out_img.width, "height": out_img.height, "mode": mode}
 
 
 def rdp(points: list, eps: float) -> list:

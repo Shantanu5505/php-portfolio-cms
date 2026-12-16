@@ -8,12 +8,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/auth.php';
 $currentAdmin = require_admin_auth(false);
 $pdo = getDB();
+$uid = (int)$currentAdmin['id'];
 
 $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : 0;
 $editEdu = null;
 if ($editId > 0) {
-    $st = $pdo->prepare('SELECT * FROM education WHERE id = ?');
-    $st->execute([$editId]);
+    $st = $pdo->prepare('SELECT * FROM education WHERE id = ? AND user_id = ?');
+    $st->execute([$editId, $uid]);
     $editEdu = $st->fetch() ?: null;
 }
 
@@ -28,10 +29,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
-        $st = $pdo->prepare('SELECT degree, institution FROM education WHERE id = ?');
-        $st->execute([$id]);
+        $st = $pdo->prepare('SELECT degree, institution FROM education WHERE id = ? AND user_id = ?');
+        $st->execute([$id, $uid]);
         if ($row = $st->fetch()) {
-            $pdo->prepare('DELETE FROM education WHERE id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM education WHERE id = ? AND user_id = ?')->execute([$id, $uid]);
             log_activity($pdo, $currentAdmin['id'], 'Delete', 'Education', 'Deleted education: ' . $row['degree'] . ' - ' . $row['institution']);
             set_flash('success', 'Education entry deleted.');
         }
@@ -57,17 +58,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($id > 0) {
         $st = $pdo->prepare(
-            'UPDATE education SET institution = ?, university = ?, degree = ?, branch = ?, academic_year = ?, grade = ?, description = ?, is_active = ? WHERE id = ?'
+            'UPDATE education SET institution = ?, university = ?, degree = ?, branch = ?, academic_year = ?, grade = ?, description = ?, is_active = ? WHERE id = ? AND user_id = ?'
         );
-        $st->execute([$institution, $university, $degree, $branch, $academicYear, $grade, $description, $isActive, $id]);
+        $st->execute([$institution, $university, $degree, $branch, $academicYear, $grade, $description, $isActive, $id, $uid]);
         log_activity($pdo, $currentAdmin['id'], 'Update', 'Education', 'Updated education: ' . $degree);
         set_flash('success', 'Education entry updated.');
     } else {
-        $nextOrder = (int)$pdo->query('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM education')->fetchColumn();
+        $stOrd = $pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM education WHERE user_id = ?');
+        $stOrd->execute([$uid]);
+        $nextOrder = (int)$stOrd->fetchColumn();
         $st = $pdo->prepare(
-            'INSERT INTO education (institution, university, degree, branch, academic_year, grade, description, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO education (user_id, institution, university, degree, branch, academic_year, grade, description, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $st->execute([$institution, $university, $degree, $branch, $academicYear, $grade, $description, $nextOrder, $isActive]);
+        $st->execute([$uid, $institution, $university, $degree, $branch, $academicYear, $grade, $description, $nextOrder, $isActive]);
         log_activity($pdo, $currentAdmin['id'], 'Create', 'Education', 'Added education: ' . $degree);
         set_flash('success', 'New education entry added.');
     }
@@ -76,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$entries = get_education($pdo, false);
+$entries = get_education($pdo, false, $uid);
 
 $pageTitle = 'Education Management';
 $activeNav = 'education';

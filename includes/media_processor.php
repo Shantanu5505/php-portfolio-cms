@@ -35,7 +35,7 @@ function find_python_binary(): string
  *
  * @return array{ok:bool, path?:string, error?:string}
  */
-function process_remove_background(string $sourceFullPath, string $subdir, float $tolerance = 40.0): array
+function process_remove_background(string $sourceFullPath, string $subdir, float $tolerance = 40.0, ?int $portfolioId = null): array
 {
     $python = find_python_binary();
     if ($python === '') {
@@ -43,7 +43,9 @@ function process_remove_background(string $sourceFullPath, string $subdir, float
     }
 
     $safeSubdir = preg_replace('/[^a-z0-9_-]/i', '', $subdir);
-    $targetDir = ROOT_PATH . '/uploads/' . $safeSubdir;
+    $scope = current_upload_portfolio_scope($portfolioId);
+    $relDir = $scope . $safeSubdir;
+    $targetDir = ROOT_PATH . '/uploads/' . $relDir;
     if (!is_dir($targetDir) && !mkdir($targetDir, 0755, true)) {
         return ['ok' => false, 'error' => 'Could not create upload directory.'];
     }
@@ -69,7 +71,7 @@ function process_remove_background(string $sourceFullPath, string $subdir, float
     }
 
     if ($code === 0 && is_array($json) && !empty($json['ok']) && is_file($outFull)) {
-        return ['ok' => true, 'path' => 'uploads/' . $safeSubdir . '/' . $outFile];
+        return ['ok' => true, 'path' => 'uploads/' . $relDir . '/' . $outFile];
     }
 
     return ['ok' => false, 'error' => $json['error'] ?? 'Background removal failed.'];
@@ -80,7 +82,7 @@ function process_remove_background(string $sourceFullPath, string $subdir, float
  *
  * @return array{ok:bool, path?:string, error?:string}
  */
-function process_computerize_signature(string $sourceFullPath, string $subdir = 'branding', string $inkColor = '#FFFFFF'): array
+function process_computerize_signature(string $sourceFullPath, string $subdir = 'branding', string $inkColor = '#FFFFFF', ?int $portfolioId = null): array
 {
     $python = find_python_binary();
     if ($python === '') {
@@ -88,7 +90,9 @@ function process_computerize_signature(string $sourceFullPath, string $subdir = 
     }
 
     $safeSubdir = preg_replace('/[^a-z0-9_-]/i', '', $subdir);
-    $targetDir = ROOT_PATH . '/uploads/' . $safeSubdir;
+    $scope = current_upload_portfolio_scope($portfolioId);
+    $relDir = $scope . $safeSubdir;
+    $targetDir = ROOT_PATH . '/uploads/' . $relDir;
     if (!is_dir($targetDir) && !mkdir($targetDir, 0755, true)) {
         return ['ok' => false, 'error' => 'Could not create upload directory.'];
     }
@@ -114,7 +118,7 @@ function process_computerize_signature(string $sourceFullPath, string $subdir = 
     }
 
     if ($code === 0 && is_array($json) && !empty($json['ok']) && is_file($outFull)) {
-        return ['ok' => true, 'path' => 'uploads/' . $safeSubdir . '/' . $outFile];
+        return ['ok' => true, 'path' => 'uploads/' . $relDir . '/' . $outFile];
     }
 
     return ['ok' => false, 'error' => $json['error'] ?? 'Signature conversion failed.'];

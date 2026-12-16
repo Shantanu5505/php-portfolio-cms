@@ -7,11 +7,70 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+  initAdminThemeAndClock();
   initSidebarDrawer();
   initDropzones();
   initSortableLists();
   initSignatureStudio();
+  initBioNodesBuilder();
 });
+
+function initAdminThemeAndClock() {
+  const clockEl = document.getElementById('adminLiveClock');
+  const tick = () => {
+    if (!clockEl) return;
+    const now = new Date();
+    clockEl.textContent = now.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  };
+  if (clockEl) {
+    tick();
+    setInterval(tick, 1000);
+  }
+
+  const toggleBtn = document.getElementById('adminThemeToggle');
+  const iconEl = document.getElementById('adminThemeIcon');
+  const labelEl = document.getElementById('adminThemeLabel');
+  const applyTheme = (t) => {
+    const clean = t === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', clean);
+    try {
+      localStorage.setItem('mf_theme', clean);
+    } catch (_) {}
+    if (iconEl) iconEl.innerHTML = clean === 'light' ? '&#9790;' : '&#9728;';
+    if (labelEl) labelEl.textContent = clean === 'light' ? 'Day' : 'Night';
+  };
+  applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      const curr = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      applyTheme(curr === 'light' ? 'dark' : 'light');
+    });
+  }
+
+  const copyBtn = document.getElementById('copyPublicUrlBtn');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      const url = copyBtn.getAttribute('data-copy-url') || '';
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('Public portfolio URL copied!');
+      } catch (_) {
+        const tmp = document.createElement('input');
+        tmp.value = url;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        tmp.remove();
+        showToast('Public portfolio URL copied!');
+      }
+    });
+  }
+}
 
 function showToast(message, isError = false) {
   let toast = document.getElementById('adminToast');
@@ -79,17 +138,20 @@ function initDropzones() {
         if (previewContainer) {
           previewContainer.innerHTML =
             '<div class="preview-thumb" style="width:150px;"><div class="pdf-badge">' +
-            (processMode === 'signature' ? 'Computerizing sign...' : 'Removing background...') +
+            (processMode === 'signature' ? 'Computerizing sign...' : 'AI Removing background...') +
             '</div></div>';
         }
         try {
+          const uploadFile = files[0];
+          const effectiveMode = processMode;
+
           const fd = new FormData();
           fd.append('csrf_token', csrfToken);
-          fd.append('mode', processMode);
+          fd.append('mode', effectiveMode);
           fd.append('subdir', processSubdir);
           const inkSelect = document.getElementById('sigInkColor');
           if (inkSelect) fd.append('ink_color', inkSelect.value);
-          fd.append('image', files[0]);
+          fd.append('image', uploadFile);
 
           const res = await fetch(processEndpoint, { method: 'POST', body: fd });
           const data = await res.json();
@@ -348,4 +410,141 @@ function initSignatureStudio() {
       }
     });
   }
+}
+
+let __mfSegmenterPromise = null;
+async function getNeuralSegmenter() {
+  if (__mfSegmenterPromise) return __mfSegmenterPromise;
+  __mfSegmenterPromise = (async () => {
+    const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
+    const fileset = await vision.FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+    );
+    return vision.ImageSegmenter.createFromOptions(fileset, {
+      baseOptions: {
+        modelAssetPath:
+          'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
+        delegate: 'GPU',
+      },
+      outputCategoryMask: false,
+      outputConfidenceMasks: true,
+      runningMode: 'IMAGE',
+    });
+  })();
+  return __mfSegmenterPromise;
+}
+
+async function tryClientNeuralBgRemoval(file) {
+  try {
+    const imgUrl = URL.createObjectURL(file);
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = imgUrl;
+    });
+
+    const maxDim = 1000;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(16, Math.round(img.naturalWidth * scale));
+    const h = Math.max(16, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    URL.revokeObjectURL(imgUrl);
+
+    const segmenter = await Promise.race([
+      getNeuralSegmenter(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 7500)),
+    ]);
+
+    let maskData = null;
+    segmenter.segment(canvas, (res) => {
+      if (res && res.confidenceMasks && res.confidenceMasks[0]) {
+        maskData = new Float32Array(res.confidenceMasks[0].getAsFloat32Array());
+      }
+    });
+    if (!maskData || maskData.length !== w * h) return null;
+
+    // Validate portrait coverage (avoid cropping logos/non-person objects accidentally)
+    let fgCount = 0;
+    for (let i = 0; i < maskData.length; i++) {
+      if (maskData[i] > 0.5) fgCount++;
+    }
+    const fgRatio = fgCount / maskData.length;
+    if (fgRatio < 0.08 || fgRatio > 0.96) return null;
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const px = imgData.data;
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const conf = maskData[idx];
+        // Clean S-curve matte + edge fringe suppression
+        const soft = Math.max(0, Math.min(1, (conf - 0.34) / 0.44));
+        const alpha = Math.round(soft * 255);
+        px[idx * 4 + 3] = Math.min(px[idx * 4 + 3], alpha);
+        if (alpha > 18) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    if (maxX <= minX || maxY <= minY) return null;
+    const pad = 10;
+    const cx = Math.max(0, minX - pad);
+    const cy = Math.max(0, minY - pad);
+    const cw = Math.min(w - cx, maxX - minX + pad * 2);
+    const ch = Math.min(h - cy, maxY - minY + pad * 2);
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = cw;
+    outCanvas.height = ch;
+    outCanvas.getContext('2d').drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+
+    return await new Promise((resolve) => outCanvas.toBlob(resolve, 'image/png'));
+  } catch (_) {
+    // Fallback smoothly to upgraded Python media_processor.py
+    return null;
+  }
+}
+
+function initBioNodesBuilder() {
+  const container = document.getElementById('bioNodesList');
+  const addBtn = document.getElementById('addBioNodeBtn');
+  const tpl = document.getElementById('bioNodeTemplate');
+  if (!container || !addBtn || !tpl) return;
+
+  const updateBadges = () => {
+    container.querySelectorAll('.bio-node-card').forEach((card, idx) => {
+      const numEl = card.querySelector('[data-node-index]');
+      if (numEl) numEl.textContent = String(idx + 1).padStart(2, '0');
+    });
+  };
+
+  container.addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-remove-node]');
+    if (rmBtn) {
+      const card = rmBtn.closest('.bio-node-card');
+      if (card) card.remove();
+      updateBadges();
+    }
+  });
+
+  addBtn.addEventListener('click', () => {
+    const clone = tpl.content.cloneNode(true);
+    container.appendChild(clone);
+    updateBadges();
+  });
+
+  updateBadges();
 }

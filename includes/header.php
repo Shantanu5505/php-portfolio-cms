@@ -9,7 +9,9 @@ require_once __DIR__ . '/functions.php';
 ensure_session();
 csrf_token();
 $pdo = getDB();
-$settings = $settings ?? get_site_settings($pdo);
+$portfolioUserId = $portfolioUserId ?? resolve_public_portfolio_owner($pdo)['id'];
+$settings = $settings ?? get_site_settings($pdo, $portfolioUserId);
+$homeHref = !empty($_GET['u']) ? app_url('?u=' . urlencode((string)$_GET['u'])) : app_url('');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -22,14 +24,14 @@ $settings = $settings ?? get_site_settings($pdo);
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="<?= e(asset_url('assets/css/portfolio.css')) ?>">
+  <link rel="stylesheet" href="<?= e(asset_url('assets/css/portfolio.css')) ?>?v=<?= @filemtime(ROOT_PATH . '/assets/css/portfolio.css') ?: 2 ?>">
 </head>
 <body>
 <main class="portfolio-main">
   <header class="site-header">
     <nav class="site-nav">
       <div class="container-6xl nav-inner">
-        <a href="<?= e(app_url('')) ?>" class="brand-logo-link">
+        <a href="<?= e($homeHref) ?>" class="brand-logo-link">
           <img
             src="<?= e(asset_url($settings['logo_path'] ?? 'assets/logo/logo-template.svg')) ?>"
             alt="Logo"

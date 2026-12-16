@@ -9,8 +9,9 @@ require_once __DIR__ . '/includes/auth.php';
 require_once dirname(__DIR__) . '/includes/media_processor.php';
 $currentAdmin = require_admin_auth(false);
 $pdo = getDB();
+$uid = (int)$currentAdmin['id'];
 
-$hero = get_hero($pdo);
+$hero = get_hero($pdo, $uid);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) {
@@ -31,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $profileImg = 'assets/images/me.png';
     }
     $processedProfile = trim((string)($_POST['profile_image_processed'] ?? ''));
-    if ($processedProfile !== '' && str_starts_with($processedProfile, 'uploads/profile/') && !str_contains($processedProfile, '..') && is_file(ROOT_PATH . '/' . $processedProfile)) {
+    if ($processedProfile !== '' && is_valid_uploaded_asset_path($processedProfile, 'profile', (int)($currentAdmin['portfolio_id'] ?? 0))) {
         delete_uploaded_file($profileImg);
         $profileImg = $processedProfile;
     } elseif (!empty($_FILES['profile_image']['name'])) {
@@ -59,46 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $glowImg = $hero['profile_glow_image'] ?? 'assets/images/me-glow.png';
-    if (!empty($_FILES['profile_glow_image']['name'])) {
-        $up = handle_file_upload($_FILES['profile_glow_image'], 'profile', 'image');
-        if ($up['ok']) {
-            delete_uploaded_file($glowImg);
-            $glowImg = $up['path'];
-        } else {
-            set_flash('error', 'Glow image: ' . $up['error']);
-            header('Location: ' . app_url('admin/hero.php'));
-            exit;
-        }
-    }
-
     $companyLogo = $hero['current_company_logo'] ?? '';
-    $processedComp = trim((string)($_POST['company_logo_processed'] ?? ''));
-    if ($processedComp !== '' && str_starts_with($processedComp, 'uploads/profile/') && !str_contains($processedComp, '..') && is_file(ROOT_PATH . '/' . $processedComp)) {
-        delete_uploaded_file($companyLogo);
-        $companyLogo = $processedComp;
-    } elseif (!empty($_FILES['current_company_logo']['name'])) {
-        $up = handle_file_upload($_FILES['current_company_logo'], 'profile', 'image');
-        if ($up['ok']) {
-            if (!empty($_POST['auto_remove_bg_company'])) {
-                $bgRes = process_remove_background(ROOT_PATH . '/' . $up['path'], 'profile');
-                if ($bgRes['ok']) {
-                    delete_uploaded_file($up['path']);
-                    delete_uploaded_file($companyLogo);
-                    $companyLogo = $bgRes['path'];
-                } else {
-                    delete_uploaded_file($companyLogo);
-                    $companyLogo = $up['path'];
-                }
-            } else {
-                delete_uploaded_file($companyLogo);
-                $companyLogo = $up['path'];
-            }
-        } else {
-            set_flash('error', 'Company logo: ' . $up['error']);
-            header('Location: ' . app_url('admin/hero.php'));
-            exit;
-        }
-    }
 
     $resumePath = trim((string)($_POST['resume_url_text'] ?? ($hero['resume_path'] ?? '')));
     if (!empty($_POST['remove_resume'])) {
@@ -124,30 +86,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             subtitle = ?, typing_roles = ?, current_role_prefix = ?, current_company = ?,
             current_company_logo = ?, intro_text = ?, profile_image = ?, profile_glow_image = ?,
             resume_path = ?, cta_text = ?, cta_url = ?
-         WHERE id = ?'
+         WHERE id = ? AND user_id = ?'
     );
     $stmt->execute([
         trim((string)($_POST['greeting_prefix'] ?? '')),
         trim((string)($_POST['name'] ?? '')),
-        trim((string)($_POST['tagline_prefix'] ?? '')),
-        trim((string)($_POST['headline_before'] ?? '')),
-        trim((string)($_POST['headline_connector'] ?? '')),
-        trim((string)($_POST['headline_highlight'] ?? '')),
-        trim((string)($_POST['headline_suffix'] ?? '')),
+        trim((string)($_POST['tagline_prefix'] ?? ($hero['tagline_prefix'] ?? ''))),
+        trim((string)($_POST['headline_before'] ?? ($hero['headline_before'] ?? ''))),
+        trim((string)($_POST['headline_connector'] ?? ($hero['headline_connector'] ?? ''))),
+        trim((string)($_POST['headline_highlight'] ?? ($hero['headline_highlight'] ?? ''))),
+        trim((string)($_POST['headline_suffix'] ?? ($hero['headline_suffix'] ?? ''))),
         trim((string)($_POST['subtitle'] ?? '')),
         json_encode($rolesArr, JSON_UNESCAPED_UNICODE),
-        trim((string)($_POST['current_role_prefix'] ?? '')),
-        trim((string)($_POST['current_company'] ?? '')),
+        trim((string)($_POST['current_role_prefix'] ?? ($hero['current_role_prefix'] ?? ''))),
+        trim((string)($_POST['current_company'] ?? ($hero['current_company'] ?? ''))),
         $companyLogo,
         trim((string)($_POST['intro_text'] ?? '')),
         $profileImg,
         $glowImg,
         $resumePath,
-        trim((string)($_POST['cta_text'] ?? '')),
-        sanitize_url($_POST['cta_url'] ?? ''),
+        trim((string)($_POST['cta_text'] ?? ($hero['cta_text'] ?? ''))),
+        isset($_POST['cta_url']) ? sanitize_url($_POST['cta_url']) : ($hero['cta_url'] ?? ''),
         (int)$hero['id'],
+        $uid,
     ]);
 
+    $heroOwnerName = trim((string)($_POST['name'] ?? ''));
+    if ($heroOwnerName !== '') {
+        $pdo->prepare('UPDATE portfolios SET owner_name = ? WHERE user_id = ?')->execute([mb_substr($heroOwnerName, 0, 140), $uid]);
+    }
     log_activity($pdo, $currentAdmin['id'], 'Update', 'Hero', 'Updated Hero section content');
     set_flash('success', 'Hero section updated successfully.');
     header('Location: ' . app_url('admin/hero.php'));
@@ -179,7 +146,7 @@ require_once __DIR__ . '/includes/layout_start.php';
     <div class="grid-2">
       <div class="form-group">
         <label>Greeting Prefix</label>
-        <input type="text" name="greeting_prefix" class="form-control" value="<?= e($hero['greeting_prefix'] ?? '') ?>" required>
+        <input type="text" name="greeting_prefix" class="form-control" value="<?= e($hero['greeting_prefix'] ?? "Hi, I'm") ?>" required>
       </div>
       <div class="form-group">
         <label>Your Full Name</label>
@@ -187,58 +154,21 @@ require_once __DIR__ . '/includes/layout_start.php';
       </div>
     </div>
 
-    <div class="grid-2">
-      <div class="form-group">
-        <label>Tagline Prefix</label>
-        <input type="text" name="tagline_prefix" class="form-control" value="<?= e($hero['tagline_prefix'] ?? '') ?>">
-      </div>
-      <div class="form-group">
-        <label>Headline Line 1</label>
-        <input type="text" name="headline_before" class="form-control" value="<?= e($hero['headline_before'] ?? '') ?>">
-      </div>
-    </div>
-
-    <div class="grid-3">
-      <div class="form-group">
-        <label>Headline Line 2 Connector</label>
-        <input type="text" name="headline_connector" class="form-control" value="<?= e($hero['headline_connector'] ?? '') ?>">
-      </div>
-      <div class="form-group">
-        <label>Highlighted Word (Circled)</label>
-        <input type="text" name="headline_highlight" class="form-control" value="<?= e($hero['headline_highlight'] ?? '') ?>">
-      </div>
-      <div class="form-group">
-        <label>Suffix</label>
-        <input type="text" name="headline_suffix" class="form-control" value="<?= e($hero['headline_suffix'] ?? '') ?>">
-      </div>
-    </div>
-
     <div class="form-group">
       <label>Headline Subtitle</label>
-      <input type="text" name="subtitle" class="form-control" value="<?= e($hero['subtitle'] ?? '') ?>">
+      <input type="text" name="subtitle" class="form-control" placeholder="e.g. AI &amp; Data Science Engineer building GenAI systems" value="<?= e($hero['subtitle'] ?? '') ?>">
     </div>
   </div>
 
   <div class="panel-card">
     <div class="panel-header">
-      <h2>Role Typing Animation &amp; Introduction</h2>
+      <h2>Role Switcher &amp; Introduction</h2>
     </div>
 
     <div class="form-group">
-      <label>Typing Animation Roles (one per line or comma-separated)</label>
+      <label>Typing / Switching Roles (one per line or comma-separated)</label>
       <textarea name="typing_roles" class="form-control" rows="3"><?= e(implode("\n", $rolesList)) ?></textarea>
-      <span class="form-hint">Cycles automatically in the "I'm a ..." typing animation.</span>
-    </div>
-
-    <div class="grid-2">
-      <div class="form-group">
-        <label>Current Role Prefix</label>
-        <input type="text" name="current_role_prefix" class="form-control" value="<?= e($hero['current_role_prefix'] ?? '') ?>">
-      </div>
-      <div class="form-group">
-        <label>Current Company Name</label>
-        <input type="text" name="current_company" class="form-control" value="<?= e($hero['current_company'] ?? '') ?>">
-      </div>
+      <span class="form-hint">Cycles automatically in the Hero role switcher and Expertise section.</span>
     </div>
 
     <div class="form-group">
@@ -249,18 +179,7 @@ require_once __DIR__ . '/includes/layout_start.php';
 
   <div class="panel-card">
     <div class="panel-header">
-      <h2>Resume Download &amp; CTA Button</h2>
-    </div>
-
-    <div class="grid-2">
-      <div class="form-group">
-        <label>CTA Button Text (optional)</label>
-        <input type="text" name="cta_text" class="form-control" placeholder="e.g. Hire Me / View Resume" value="<?= e($hero['cta_text'] ?? '') ?>">
-      </div>
-      <div class="form-group">
-        <label>CTA Button URL (optional)</label>
-        <input type="text" name="cta_url" class="form-control" placeholder="https://... or #contact" value="<?= e($hero['cta_url'] ?? '') ?>">
-      </div>
+      <h2>Resume PDF &amp; Profile Photo (Drag &amp; Drop)</h2>
     </div>
 
     <div class="grid-2">
@@ -281,29 +200,20 @@ require_once __DIR__ . '/includes/layout_start.php';
             <label class="checkbox-row"><input type="checkbox" name="remove_resume" value="1"> Remove Resume</label>
           </div>
         <?php endif; ?>
+        <div style="margin-top:12px;">
+          <label>Or External Resume Link</label>
+          <input type="text" name="resume_url_text" class="form-control" placeholder="https://drive.google.com/..." value="<?= e($hero['resume_path'] ?? '') ?>">
+        </div>
       </div>
 
       <div class="form-group">
-        <label>Or External Resume Link</label>
-        <input type="text" name="resume_url_text" class="form-control" placeholder="https://drive.google.com/..." value="<?= e($hero['resume_path'] ?? '') ?>">
-        <span class="form-hint">Uploading a PDF overrides this link automatically.</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="panel-card">
-    <div class="panel-header">
-      <h2>Profile Photo &amp; Company Logo (Drag &amp; Drop)</h2>
-    </div>
-
-    <div class="grid-3">
-      <div class="form-group">
-        <label>Profile Avatar / Photo</label>
+        <label>Profile Portrait Photo</label>
         <input type="hidden" name="profile_image_processed" value="">
         <div class="dropzone" data-dropzone data-process-mode="remove_bg" data-subdir="profile" data-processed-target="profile_image_processed" data-bg-toggle="#heroAutoBgToggle">
           <input type="file" name="profile_image" accept="image/*">
-          <div class="dropzone-label"><strong>Drop photo</strong> (auto removes background)</div>
+          <div class="dropzone-label"><strong>Drop raw photo</strong> (ONNX AI preserves hair, beard, tie &amp; shirt)</div>
         </div>
+        <span class="form-hint">Re-upload your original photo here to regenerate a crisp cutout using the upgraded ONNX model.</span>
         <div class="preview-strip" data-preview>
           <?php if (!empty($hero['profile_image'])): ?>
             <div class="preview-thumb"><img src="<?= e(asset_url($hero['profile_image'])) ?>" alt="Profile"></div>
@@ -314,36 +224,6 @@ require_once __DIR__ . '/includes/layout_start.php';
         </label>
         <label class="checkbox-row" style="margin-top:6px;">
           <input type="checkbox" name="remove_profile_image" value="1"> Reset to default avatar
-        </label>
-      </div>
-
-      <div class="form-group">
-        <label>Glow Backdrop Image</label>
-        <div class="dropzone" data-dropzone>
-          <input type="file" name="profile_glow_image" accept="image/*">
-          <div class="dropzone-label"><strong>Drop glow image</strong> or click</div>
-        </div>
-        <div class="preview-strip" data-preview>
-          <?php if (!empty($hero['profile_glow_image'])): ?>
-            <div class="preview-thumb"><img src="<?= e(asset_url($hero['profile_glow_image'])) ?>" alt="Glow"></div>
-          <?php endif; ?>
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label>Company Icon / Logo</label>
-        <input type="hidden" name="company_logo_processed" value="">
-        <div class="dropzone" data-dropzone data-process-mode="remove_bg" data-subdir="profile" data-processed-target="company_logo_processed" data-bg-toggle="#companyAutoBgToggle">
-          <input type="file" name="current_company_logo" accept="image/*">
-          <div class="dropzone-label"><strong>Drop company logo</strong> or click</div>
-        </div>
-        <div class="preview-strip" data-preview>
-          <?php if (!empty($hero['current_company_logo'])): ?>
-            <div class="preview-thumb"><img src="<?= e(asset_url($hero['current_company_logo'])) ?>" alt="Company"></div>
-          <?php endif; ?>
-        </div>
-        <label class="checkbox-row" style="margin-top:8px;">
-          <input type="checkbox" id="companyAutoBgToggle" name="auto_remove_bg_company" value="1" checked> Auto Remove Background
         </label>
       </div>
     </div>

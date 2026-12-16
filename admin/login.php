@@ -36,12 +36,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <title>Admin Login — Dynamic Portfolio CMS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="<?= e(asset_url('assets/css/admin.css')) ?>">
 </head>
 <body class="admin-body">
   <div class="auth-wrapper">
     <div class="auth-card">
+      <div class="auth-eyebrow"><span class="admin-live-dot"></span><span>portfolio.cms // auth</span></div>
       <h1>Portfolio CMS</h1>
       <p class="auth-sub">Sign in to manage your portfolio content</p>
 
@@ -82,8 +83,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </button>
       </form>
 
-      <div style="margin-top:20px; text-align:center; font-size:0.82rem; color:rgba(255,255,255,0.65);">
-        <a href="<?= e(app_url('')) ?>" style="color:#c084fc; text-decoration:none;">← Back to Public Portfolio</a>
+      <div style="margin-top:20px; text-align:center; font-size:0.84rem; color:rgba(255,255,255,0.72); display:flex; flex-direction:column; gap:8px;">
+        <span>New user? <a href="<?= e(app_url('admin/register.php')) ?>" style="color:#c084fc; font-weight:600; text-decoration:none;">Create an Account &rarr;</a></span>
+        <a href="<?= e(app_url('')) ?>" style="color:rgba(255,255,255,0.6); text-decoration:none;">← Back to Public Portfolio</a>
       </div>
     </div>
   </div>

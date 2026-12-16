@@ -15,6 +15,11 @@ if (!verify_csrf()) {
     json_response(['ok' => false, 'error' => 'Security validation failed. Please reload the page.'], 403);
 }
 
+// Honeypot check to silently deflect automated bots
+if (!empty($_POST['website_hp'])) {
+    json_response(['ok' => true, 'message' => 'Thank you! Your message has been sent.']);
+}
+
 $name = trim((string)($_POST['sender_name'] ?? ''));
 $email = trim((string)($_POST['sender_email'] ?? ''));
 $subject = trim((string)($_POST['subject'] ?? ''));
@@ -29,10 +34,27 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 }
 
 $pdo = getDB();
+ensure_multiuser_schema($pdo);
+
+if (!check_rate_limit($pdo, 'contact_submit', 15, 600, true)) {
+    json_response(['ok' => false, 'error' => 'Too many messages sent recently. Please wait a few minutes.'], 429);
+}
+
+$targetUserId = (int)($_POST['portfolio_user_id'] ?? 0);
+if ($targetUserId > 0) {
+    $stUser = $pdo->prepare('SELECT id FROM admins WHERE id = ? LIMIT 1');
+    $stUser->execute([$targetUserId]);
+    if (!$stUser->fetchColumn()) {
+        json_response(['ok' => false, 'error' => 'Recipient portfolio not found.'], 404);
+    }
+} else {
+    $targetUserId = resolve_public_portfolio_owner($pdo)['id'];
+}
 $stmt = $pdo->prepare(
-    'INSERT INTO contact_messages (sender_name, sender_email, subject, message) VALUES (?, ?, ?, ?)'
+    'INSERT INTO contact_messages (user_id, sender_name, sender_email, subject, message) VALUES (?, ?, ?, ?, ?)'
 );
 $stmt->execute([
+    $targetUserId,
     mb_substr($name, 0, 120),
     mb_substr($email, 0, 150),
     mb_substr($subject, 0, 180),

@@ -36,52 +36,75 @@ function extract_resume_text(string $filePath, string $ext): array
     }
 
     if ($ext === 'pdf') {
-        // Tier 1: pdftotext CLI (MiKTeX / Poppler) if available
-        $pdftotextPath = find_pdftotext_binary();
-        if ($pdftotextPath !== '') {
-            $tmpOut = tempnam(sys_get_temp_dir(), 'res_');
-            if ($tmpOut !== false) {
-                $cmd = '"' . $pdftotextPath . '" -layout -enc UTF-8 ' . escapeshellarg($filePath) . ' ' . escapeshellarg($tmpOut) . ' 2>&1';
-                @exec($cmd, $outLines, $exitCode);
-                if ($exitCode === 0 && is_file($tmpOut)) {
-                    $extracted = (string)file_get_contents($tmpOut);
-                    @unlink($tmpOut);
-                    if (trim($extracted) !== '') {
-                        return ['ok' => true, 'text' => normalize_resume_text($extracted), 'method' => 'pdftotext'];
+        // Tier 1: pdftotext CLI (MiKTeX / Poppler) ONLY if exec() is enabled on this server
+        if (can_exec_cli()) {
+            $pdftotextPath = find_pdftotext_binary();
+            if ($pdftotextPath !== '') {
+                $tmpOut = @tempnam(sys_get_temp_dir(), 'res_');
+                if ($tmpOut !== false) {
+                    $cmd = '"' . $pdftotextPath . '" -layout -enc UTF-8 ' . escapeshellarg($filePath) . ' ' . escapeshellarg($tmpOut) . ' 2>&1';
+                    $outLines = [];
+                    $exitCode = 1;
+                    @exec($cmd, $outLines, $exitCode);
+                    if ($exitCode === 0 && @is_file($tmpOut)) {
+                        $extracted = (string)@file_get_contents($tmpOut);
+                        @unlink($tmpOut);
+                        if (trim($extracted) !== '') {
+                            return ['ok' => true, 'text' => normalize_resume_text($extracted), 'method' => 'pdftotext'];
+                        }
                     }
+                    @unlink($tmpOut);
                 }
-                @unlink($tmpOut);
             }
         }
 
-        // Tier 2: Pure-PHP PDF stream extractor fallback
+        // Tier 2: Pure-PHP PDF stream extractor fallback (safe for shared hosting / InfinityFree)
         $pureText = extract_pdf_text_pure_php($filePath);
         if (trim($pureText) !== '') {
             return ['ok' => true, 'text' => normalize_resume_text($pureText), 'method' => 'php-pdf'];
         }
 
-        return ['ok' => false, 'error' => 'Could not extract readable text from this PDF (it may be a scanned image PDF). Try a text-based PDF, DOCX, or TXT resume.'];
+        return ['ok' => false, 'error' => 'Could not extract readable text from this PDF (it may use compressed object streams or scanned images). Try pasting your resume text on the right or uploading a DOCX/TXT resume.'];
     }
 
     return ['ok' => false, 'error' => 'Unsupported resume file format.'];
 }
 
+function can_exec_cli(): bool
+{
+    if (!function_exists('exec')) {
+        return false;
+    }
+    $disabled = array_filter(array_map(
+        static fn(string $fn): string => strtolower(trim($fn)),
+        explode(',', (string)@ini_get('disable_functions'))
+    ));
+    return !in_array('exec', $disabled, true);
+}
+
 function find_pdftotext_binary(): string
 {
-    $candidates = [
-        'C:\\Users\\INTEL\\AppData\\Local\\Programs\\MiKTeX\\miktex\\bin\\x64\\pdftotext.exe',
-        'C:\\Program Files\\MiKTeX\\miktex\\bin\\x64\\pdftotext.exe',
-        '/usr/bin/pdftotext',
-        'pdftotext',
-    ];
+    if (!can_exec_cli()) {
+        return '';
+    }
+    $candidates = PHP_OS_FAMILY === 'Windows'
+        ? [
+            'C:\\Users\\INTEL\\AppData\\Local\\Programs\\MiKTeX\\miktex\\bin\\x64\\pdftotext.exe',
+            'C:\\Program Files\\MiKTeX\\miktex\\bin\\x64\\pdftotext.exe',
+            'pdftotext',
+        ]
+        : ['/usr/bin/pdftotext', 'pdftotext'];
+
     foreach ($candidates as $cand) {
         if ($cand === 'pdftotext') {
             $probe = PHP_OS_FAMILY === 'Windows' ? 'where pdftotext 2>NUL' : 'command -v pdftotext 2>/dev/null';
+            $lines = [];
+            $code = 1;
             @exec($probe, $lines, $code);
             if ($code === 0 && !empty($lines[0])) {
-                return trim($lines[0]);
+                return trim((string)$lines[0]);
             }
-        } elseif (is_file($cand)) {
+        } elseif (@is_file($cand)) {
             return $cand;
         }
     }
@@ -138,40 +161,109 @@ function extract_docx_document_xml(string $filePath): string
 }
 
 /**
- * Lightweight pure-PHP PDF stream text extractor (FlateDecode + Tj/TJ operators)
+ * Safe pure-PHP PDF stream text extractor (zero regex backtracking over raw binary)
  */
 function extract_pdf_text_pure_php(string $filePath): string
 {
-    $raw = (string)file_get_contents($filePath);
+    $raw = (string)@file_get_contents($filePath);
+    if ($raw === '') {
+        return '';
+    }
+
     $chunks = [];
+    $len = strlen($raw);
+    $pos = 0;
 
-    if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $raw, $matches)) {
-        foreach ($matches[1] as $stream) {
-            $decoded = @gzuncompress($stream);
-            if ($decoded === false) {
-                $decoded = @gzinflate($stream);
-            }
-            if ($decoded === false) {
-                $decoded = $stream;
-            }
+    while (($sPos = strpos($raw, 'stream', $pos)) !== false) {
+        // Ensure token boundary before "stream" (e.g. ">>stream" or whitespace + "stream")
+        $lineStart = $sPos + 6;
+        if ($lineStart >= $len) {
+            break;
+        }
+        $ch = $raw[$lineStart];
+        if ($ch !== "\r" && $ch !== "\n") {
+            $pos = $lineStart;
+            continue;
+        }
+        if ($ch === "\r" && ($lineStart + 1 < $len) && $raw[$lineStart + 1] === "\n") {
+            $dataStart = $lineStart + 2;
+        } else {
+            $dataStart = $lineStart + 1;
+        }
 
-            if (preg_match_all('/BT(.*?)ET/s', $decoded, $btBlocks)) {
-                foreach ($btBlocks[1] as $block) {
-                    $line = '';
-                    if (preg_match_all('/\[(.*?)\]\s*TJ|\((.*?)\)\s*Tj/s', $block, $ops, PREG_SET_ORDER)) {
-                        foreach ($ops as $op) {
-                            if (!empty($op[1])) {
-                                if (preg_match_all('/\((.*?)\)/s', $op[1], $inner)) {
-                                    $line .= implode('', array_map('unescape_pdf_string', $inner[1]));
+        $ePos = strpos($raw, 'endstream', $dataStart);
+        if ($ePos === false) {
+            break;
+        }
+        $pos = $ePos + 9;
+
+        $streamLen = $ePos - $dataStart;
+        // Trim trailing EOL before endstream
+        $stream = rtrim(substr($raw, $dataStart, $streamLen), "\r\n");
+        if ($stream === '' || strlen($stream) > 4194304) {
+            continue;
+        }
+
+        // Skip obvious image/binary objects by scanning dictionary just before 'stream'
+        $dictLookback = substr($raw, max(0, $sPos - 280), min(280, $sPos));
+        if (preg_match('#/Subtype\s*/Image\b#i', $dictLookback)) {
+            continue;
+        }
+
+        $decoded = @gzuncompress($stream);
+        if ($decoded === false) {
+            $decoded = @gzinflate($stream);
+        }
+        if ($decoded === false && strlen($stream) > 2) {
+            // Raw zlib/deflate stream offset fallback
+            $decoded = @gzinflate(substr($stream, 2));
+        }
+        if ($decoded === false) {
+            $decoded = $stream;
+        }
+
+        if (strpos($decoded, 'BT') === false || (strpos($decoded, 'Tj') === false && strpos($decoded, 'TJ') === false)) {
+            continue;
+        }
+
+        if (preg_match_all('/BT(.*?)ET/s', $decoded, $btBlocks)) {
+            foreach ($btBlocks[1] as $block) {
+                $line = '';
+                $pattern = '/\[(.*?)\]\s*TJ|\((.*?)\)\s*Tj|<([0-9A-Fa-f\s]+)>\s*Tj|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+T[dD]|\b(T\*|Tm)\b/s';
+                if (preg_match_all($pattern, $block, $ops, PREG_SET_ORDER)) {
+                    foreach ($ops as $op) {
+                        if (!empty($op[1])) {
+                            if (preg_match_all('/\((.*?)\)|<([0-9A-Fa-f\s]+)>/s', $op[1], $inner, PREG_SET_ORDER)) {
+                                foreach ($inner as $part) {
+                                    if ($part[1] !== '') {
+                                        $line .= unescape_pdf_string($part[1]);
+                                    } elseif (!empty($part[2])) {
+                                        $line .= decode_pdf_hex_string($part[2]);
+                                    }
                                 }
-                            } elseif (isset($op[2]) && $op[2] !== '') {
-                                $line .= unescape_pdf_string($op[2]);
+                            }
+                        } elseif (isset($op[2]) && $op[2] !== '') {
+                            $line .= unescape_pdf_string($op[2]);
+                        } elseif (!empty($op[3])) {
+                            $line .= decode_pdf_hex_string($op[3]);
+                        } elseif (isset($op[4]) && $op[4] !== '') {
+                            $dy = (float)($op[5] ?? 0);
+                            if (abs($dy) > 1.0 && trim($line) !== '') {
+                                $chunks[] = trim($line);
+                                $line = '';
+                            } elseif ($line !== '' && !str_ends_with($line, ' ')) {
+                                $line .= ' ';
+                            }
+                        } elseif (!empty($op[6])) {
+                            if (trim($line) !== '') {
+                                $chunks[] = trim($line);
+                                $line = '';
                             }
                         }
                     }
-                    if (trim($line) !== '') {
-                        $chunks[] = $line;
-                    }
+                }
+                if (trim($line) !== '') {
+                    $chunks[] = trim($line);
                 }
             }
         }
@@ -180,10 +272,32 @@ function extract_pdf_text_pure_php(string $filePath): string
     return implode("\n", $chunks);
 }
 
+function decode_pdf_hex_string(string $hex): string
+{
+    $hex = preg_replace('/\s+/', '', $hex);
+    if ($hex === '') {
+        return '';
+    }
+    if ((strlen($hex) % 2) === 1) {
+        $hex .= '0';
+    }
+    $bin = @hex2bin($hex);
+    if ($bin === false || $bin === '') {
+        return '';
+    }
+    if (str_starts_with($bin, "\xFE\xFF")) {
+        $utf8 = function_exists('mb_convert_encoding') ? @mb_convert_encoding(substr($bin, 2), 'UTF-8', 'UTF-16BE') : '';
+        return is_string($utf8) ? $utf8 : '';
+    }
+    // Heuristic for single-byte printable text vs CID glyph IDs
+    $clean = preg_replace('/[^\x20-\x7E\r\n\t]/', '', $bin);
+    return is_string($clean) ? $clean : '';
+}
+
 function unescape_pdf_string(string $s): string
 {
     $s = strtr($s, ['\\(' => '(', '\\)' => ')', '\\\\' => '\\', '\\r' => "\r", '\\n' => "\n", '\\t' => "\t"]);
-    return preg_replace_callback('/\\\\([0-7]{1,3})/', fn($m) => chr(octdec($m[1])), $s);
+    return (string)preg_replace_callback('/\\\\([0-7]{1,3})/', static fn(array $m): string => chr(((int)octdec($m[1])) & 0xFF), $s);
 }
 
 function normalize_resume_text(string $text): string
@@ -515,8 +629,12 @@ function extract_projects_from_lines(array $lines): array
     foreach ($lines as $line) {
         $isBullet = (bool)preg_match('/^[•\-\*]\s+/', $line);
         $isTechLine = (bool)preg_match('/^(?:Tech(?:nologies)?|Stack|Built with|Tools)\s*:/i', $line);
+        $isContinuation = (bool)preg_match('/^[a-z]/', $line)
+            || (str_ends_with($line, '.') && substr_count($line, ' ') <= 5)
+            || (bool)preg_match('#^https?://#i', $line)
+            || (substr_count(trim($line), ' ') === 0 && strlen($line) <= 24);
 
-        if (!$isBullet && !$isTechLine && strlen($line) <= 95 && ($current === null || !empty($current['desc']))) {
+        if (!$isBullet && !$isTechLine && !$isContinuation && strlen($line) <= 95 && ($current === null || !empty($current['desc']))) {
             if ($current !== null) {
                 $blocks[] = $current;
             }

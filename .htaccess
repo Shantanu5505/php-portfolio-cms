@@ -1,0 +1,16 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct web access to hidden files, config secrets, and SQL dumps
+    RewriteRule ^(\.git|config/\.|database.*\.sql) - [F,L]
+
+    # Never rewrite existing files or directories (admin, assets, uploads, *.php)
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Clean multi-user portfolio URLs: /p/shantanu -> index.php?slug=shantanu
+    RewriteRule ^p/([A-Za-z0-9_-]+)/?$ index.php?slug=$1 [L,QSA]
+</IfModule>
+
+Options -Indexes

@@ -9,8 +9,9 @@ require_once __DIR__ . '/includes/auth.php';
 require_once dirname(__DIR__) . '/includes/media_processor.php';
 $currentAdmin = require_admin_auth(false);
 $pdo = getDB();
+$uid = (int)$currentAdmin['id'];
 
-$settings = get_site_settings($pdo);
+$settings = get_site_settings($pdo, $uid);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf()) {
@@ -32,8 +33,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!password_verify($currentPw, $hash)) {
             set_flash('error', 'Current password is incorrect.');
-        } elseif (strlen($newPw) < 6) {
-            set_flash('error', 'New password must be at least 6 characters.');
+        } elseif (strlen($newPw) < 8) {
+            set_flash('error', 'New password must be at least 8 characters.');
         } elseif ($newPw !== $confirmPw) {
             set_flash('error', 'New passwords do not match.');
         } else {
@@ -53,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $logoPath = 'assets/logo/logo-template.svg';
     }
     $processedLogo = trim((string)($_POST['logo_processed'] ?? ''));
-    if ($processedLogo !== '' && str_starts_with($processedLogo, 'uploads/branding/') && !str_contains($processedLogo, '..') && is_file(ROOT_PATH . '/' . $processedLogo)) {
+    if ($processedLogo !== '' && is_valid_uploaded_asset_path($processedLogo, 'branding', (int)($currentAdmin['portfolio_id'] ?? 0))) {
         delete_uploaded_file($logoPath);
         $logoPath = $processedLogo;
     } elseif (!empty($_FILES['logo']['name'])) {
@@ -82,21 +83,83 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if ($action === 'update_profile') {
+        $newFullName = trim((string)($_POST['account_full_name'] ?? ''));
+        if ($newFullName === '') {
+            set_flash('error', 'Full name cannot be empty.');
+        } else {
+            $pdo->prepare('UPDATE admins SET full_name = ? WHERE id = ?')->execute([mb_substr($newFullName, 0, 120), $uid]);
+            $_SESSION['admin_full_name'] = $newFullName;
+            log_activity($pdo, $uid, 'Update', 'Account', 'Updated account display name');
+            set_flash('success', 'Account profile updated.');
+        }
+        header('Location: ' . app_url('admin/settings.php'));
+        exit;
+    }
+
+    if ($action === 'delete_account') {
+        $confirmPw = (string)($_POST['delete_confirm_password'] ?? '');
+        $st = $pdo->prepare('SELECT password_hash FROM admins WHERE id = ?');
+        $st->execute([$uid]);
+        $hash = (string)$st->fetchColumn();
+        if (!password_verify($confirmPw, $hash)) {
+            set_flash('error', 'Password incorrect. Account was not deleted.');
+            header('Location: ' . app_url('admin/settings.php'));
+            exit;
+        }
+        $pdo->beginTransaction();
+        try {
+            $imgs = $pdo->prepare('SELECT pi.image_path FROM project_images pi INNER JOIN projects p ON pi.project_id = p.id WHERE p.user_id = ?');
+            $imgs->execute([$uid]);
+            foreach ($imgs->fetchAll() as $im) {
+                delete_uploaded_file($im['image_path'] ?? '');
+            }
+            foreach (['hero' => ['profile_image', 'resume_path'], 'about' => ['profile_image'], 'skills' => ['icon_path'], 'projects' => ['thumbnail', 'qr_code_path'], 'experience' => ['logo_path'], 'certifications' => ['file_path'], 'site_settings' => ['logo_path'], 'social_links' => ['icon_path']] as $tbl => $cols) {
+                $stFiles = $pdo->prepare('SELECT ' . implode(',', $cols) . " FROM `{$tbl}` WHERE user_id = ?");
+                $stFiles->execute([$uid]);
+                foreach ($stFiles->fetchAll() as $row) {
+                    foreach ($cols as $c) {
+                        delete_uploaded_file($row[$c] ?? '');
+                    }
+                }
+            }
+            foreach (['site_settings', 'hero', 'about', 'skills', 'projects', 'experience', 'education', 'certifications', 'social_links', 'contact_messages'] as $t) {
+                $pdo->prepare("DELETE FROM `{$t}` WHERE user_id = ?")->execute([$uid]);
+            }
+            $pdo->prepare('DELETE FROM activity_logs WHERE admin_id = ?')->execute([$uid]);
+            $pdo->prepare('DELETE FROM admins WHERE id = ?')->execute([$uid]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            set_flash('error', 'Could not delete account right now.');
+            header('Location: ' . app_url('admin/settings.php'));
+            exit;
+        }
+        logout_admin();
+        header('Location: ' . app_url('admin/login.php'));
+        exit;
+    }
+
+    $tplChoice = 'modern-folio';
+
     $stmt = $pdo->prepare(
         'UPDATE site_settings SET
             site_title = ?, site_description = ?, logo_path = ?,
             nav_pill_text = ?, nav_pill_url = ?,
             contact_heading = ?, contact_intro = ?, contact_email = ?, contact_phone = ?, contact_location = ?,
             footer_copyright = ?, footer_note = ?,
-            show_skills = ?, show_education = ?, show_certifications = ?, show_contact_form = ?
-         WHERE id = ?'
+            show_skills = ?, show_education = ?, show_certifications = ?, show_contact_form = ?,
+            active_template = ?
+         WHERE id = ? AND user_id = ?'
     );
     $stmt->execute([
         trim((string)($_POST['site_title'] ?? '')),
-        trim((string)($_POST['site_description'] ?? '')),
+        trim((string)($_POST['site_description'] ?? ($settings['site_description'] ?? ''))),
         $logoPath,
-        trim((string)($_POST['nav_pill_text'] ?? '')),
-        sanitize_url($_POST['nav_pill_url'] ?? ''),
+        trim((string)($_POST['nav_pill_text'] ?? ($settings['nav_pill_text'] ?? ''))),
+        isset($_POST['nav_pill_url']) ? sanitize_url($_POST['nav_pill_url']) : ($settings['nav_pill_url'] ?? ''),
         trim((string)($_POST['contact_heading'] ?? 'Contact')),
         trim((string)($_POST['contact_intro'] ?? '')),
         trim((string)($_POST['contact_email'] ?? '')),
@@ -108,9 +171,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         !empty($_POST['show_education']) ? 1 : 0,
         !empty($_POST['show_certifications']) ? 1 : 0,
         !empty($_POST['show_contact_form']) ? 1 : 0,
+        $tplChoice,
         (int)$settings['id'],
+        $uid,
     ]);
 
+    $setEmail = trim((string)($_POST['contact_email'] ?? ''));
+    if ($setEmail !== '') {
+        $pdo->prepare('UPDATE portfolios SET email = ? WHERE user_id = ?')->execute([$setEmail, $uid]);
+    }
     log_activity($pdo, $currentAdmin['id'], 'Update', 'Settings', 'Updated website & contact settings');
     set_flash('success', 'Website settings saved.');
     header('Location: ' . app_url('admin/settings.php'));
@@ -142,14 +211,11 @@ require_once __DIR__ . '/includes/layout_start.php';
       </div>
     </div>
 
-    <div class="grid-2">
-      <div class="form-group">
-        <label>Header Pill Button Text (Optional)</label>
-        <input type="text" name="nav_pill_text" class="form-control" placeholder="e.g. Let's Talk or Resume" value="<?= e($settings['nav_pill_text'] ?? '') ?>">
-      </div>
-      <div class="form-group">
-        <label>Header Pill Button URL</label>
-        <input type="text" name="nav_pill_url" class="form-control" placeholder="https://..." value="<?= e($settings['nav_pill_url'] ?? '') ?>">
+    <input type="hidden" name="active_template" value="modern-folio">
+    <div class="form-group">
+      <label>Active Portfolio Design Template</label>
+      <div style="padding:10px 14px; border-radius:10px; border:1px solid var(--admin-border); background:var(--admin-surface-soft); font-size:0.86rem; color:var(--admin-muted);">
+        Modern Portfolio Studio (Dark / Day Modes, Timelines, Tech Stack &amp; QR Project Stamps)
       </div>
     </div>
 
@@ -294,15 +360,48 @@ require_once __DIR__ . '/includes/layout_start.php';
         <input type="password" name="current_password" class="form-control" required>
       </div>
       <div class="form-group">
-        <label>New Password (min 6 chars)</label>
-        <input type="password" name="new_password" class="form-control" minlength="6" required>
+        <label>New Password (min 8 chars)</label>
+        <input type="password" name="new_password" class="form-control" minlength="8" required>
       </div>
       <div class="form-group">
         <label>Confirm New Password</label>
-        <input type="password" name="confirm_password" class="form-control" minlength="6" required>
+        <input type="password" name="confirm_password" class="form-control" minlength="8" required>
       </div>
     </div>
     <button type="submit" class="btn btn-secondary">Update Password</button>
+  </form>
+</div>
+
+<div class="panel-card">
+  <div class="panel-header">
+    <h2>Account Profile &amp; Deletion</h2>
+  </div>
+  <form method="POST" style="margin-bottom:20px;">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="update_profile">
+    <div class="grid-2" style="align-items:end;">
+      <div class="form-group" style="margin-bottom:0;">
+        <label>Account Display Name</label>
+        <input type="text" name="account_full_name" class="form-control" value="<?= e($currentAdmin['full_name'] ?? '') ?>" required>
+      </div>
+      <div>
+        <button type="submit" class="btn btn-secondary">Save Display Name</button>
+      </div>
+    </div>
+  </form>
+
+  <form method="POST" onsubmit="return confirm('Permanently delete your account and all portfolio data? This cannot be undone.');" style="padding-top:16px; border-top:1px solid var(--admin-border);">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="delete_account">
+    <div class="grid-2" style="align-items:end;">
+      <div class="form-group" style="margin-bottom:0;">
+        <label style="color:var(--admin-danger);">Confirm Password to Permanently Delete Account</label>
+        <input type="password" name="delete_confirm_password" class="form-control" placeholder="Enter your current password" required>
+      </div>
+      <div>
+        <button type="submit" class="btn btn-danger">Delete My Account</button>
+      </div>
+    </div>
   </form>
 </div>
 

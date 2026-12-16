@@ -13,3 +13,8 @@ uploads/*/*
 # Environment & local secrets
 .env
 .env.*
+config/db_config.php
+
+# Python bytecode cache
+__pycache__/
+*.py[cod]
