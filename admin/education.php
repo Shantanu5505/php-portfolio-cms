@@ -100,40 +100,30 @@ require_once __DIR__ . '/includes/layout_start.php';
       <input type="hidden" name="id" value="<?= (int)($editEdu['id'] ?? 0) ?>">
 
       <div class="form-group">
-        <label>College / School Name</label>
+        <label>College / School / University Name</label>
         <input type="text" name="institution" class="form-control" placeholder="e.g. Institute of Computer Engineering" value="<?= e($editEdu['institution'] ?? '') ?>" required>
-      </div>
-
-      <div class="form-group">
-        <label>University / Board</label>
-        <input type="text" name="university" class="form-control" placeholder="e.g. State Technical University" value="<?= e($editEdu['university'] ?? '') ?>">
       </div>
 
       <div class="grid-2">
         <div class="form-group">
           <label>Degree</label>
-          <input type="text" name="degree" class="form-control" placeholder="e.g. B.Tech / B.S." value="<?= e($editEdu['degree'] ?? '') ?>" required>
+          <input type="text" name="degree" class="form-control" placeholder="e.g. B.Tech / B.E." value="<?= e($editEdu['degree'] ?? '') ?>" required>
         </div>
         <div class="form-group">
           <label>Branch / Major</label>
-          <input type="text" name="branch" class="form-control" placeholder="e.g. Computer Science" value="<?= e($editEdu['branch'] ?? '') ?>">
+          <input type="text" name="branch" class="form-control" placeholder="e.g. AI &amp; Data Science" value="<?= e($editEdu['branch'] ?? '') ?>">
         </div>
       </div>
 
       <div class="grid-2">
         <div class="form-group">
           <label>Academic Year</label>
-          <input type="text" name="academic_year" class="form-control" placeholder="e.g. 2021 - 2025" value="<?= e($editEdu['academic_year'] ?? '') ?>" required>
+          <input type="text" name="academic_year" class="form-control" placeholder="e.g. 2023 - 2027" value="<?= e($editEdu['academic_year'] ?? '') ?>" required>
         </div>
         <div class="form-group">
           <label>CGPA / Percentage</label>
           <input type="text" name="grade" class="form-control" placeholder="e.g. 8.9 CGPA or 88%" value="<?= e($editEdu['grade'] ?? '') ?>">
         </div>
-      </div>
-
-      <div class="form-group">
-        <label>Highlights / Coursework (Optional)</label>
-        <textarea name="description" class="form-control" rows="3"><?= e($editEdu['description'] ?? '') ?></textarea>
       </div>
 
       <div class="form-group">

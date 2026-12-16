@@ -123,118 +123,44 @@ require_once __DIR__ . '/includes/layout_start.php';
 
   <div class="panel-card">
     <div class="panel-header">
-      <h2>Focus &amp; Summary</h2>
+      <h2>My Biography &amp; Goal</h2>
     </div>
 
     <div class="form-group">
-      <label>Biography Root Focus Tag</label>
-      <input type="text" name="headline_highlight" class="form-control" placeholder="e.g. Intelligent AI Solutions" value="<?= e($about['headline_highlight'] ?? '') ?>" required>
+      <label>Biography Paragraphs</label>
+      <textarea name="description" class="form-control" rows="5" placeholder="Write 1 or 2 short paragraphs about your journey, skills, and what you build..."><?= e($about['description'] ?? '') ?></textarea>
+      <span class="form-hint">Shown cleanly beside your portrait in the My Biography section (blank line separates paragraphs).</span>
+    </div>
+
+    <div class="grid-2">
+      <div class="form-group">
+        <label>Biography Subtitle</label>
+        <input type="text" name="headline_subtext" class="form-control" placeholder="e.g. A Journey of Learning, Building and Innovating" value="<?= e($about['headline_subtext'] ?? '') ?>">
+      </div>
+      <div class="form-group">
+        <label>My Goal Statement</label>
+        <input type="text" name="headline_highlight" class="form-control" placeholder="e.g. Building intelligent, scalable AI &amp; software solutions" value="<?= e($about['headline_highlight'] ?? '') ?>" required>
+      </div>
     </div>
 
     <div class="form-group">
-      <label>Short About Summary (Interactive Resume &amp; Terminal)</label>
-      <textarea name="description" class="form-control" rows="4"><?= e($about['description'] ?? '') ?></textarea>
+      <label>Highlight / Motto Pill (Optional)</label>
+      <input type="text" name="achievements" class="form-control" placeholder="e.g. Always curious. Always learning." value="<?= e($about['achievements'] ?? '') ?>">
     </div>
-  </div>
-
-  <?php
-  $bioNodesList = json_decode((string)($about['bio_nodes'] ?? ''), true);
-  if (!is_array($bioNodesList) || empty($bioNodesList)) {
-      $bioNodesList = [
-          [
-              'title' => 'Identity & Direction',
-              'tag' => $about['headline_highlight'] ?? 'Focus',
-              'items' => !empty($about['description']) ? [trim((string)$about['description'])] : [],
-          ],
-      ];
-      if (!empty($about['education_summary'])) {
-          $bioNodesList[] = [
-              'title' => 'Academic Background',
-              'tag' => 'Education',
-              'items' => [trim((string)$about['education_summary'])],
-          ];
-      }
-      if (!empty($about['achievements'])) {
-          $bioNodesList[] = [
-              'title' => 'Key Highlights & Achievements',
-              'tag' => 'Milestones',
-              'items' => [trim((string)$about['achievements'])],
-          ];
-      }
-  }
-  ?>
-
-  <div class="panel-card">
-    <div class="panel-header">
-      <div>
-        <h2>Biography Hierarchy Tree Nodes</h2>
-        <p class="form-hint" style="margin:4px 0 0;">Add as many custom sections as you want (e.g. 5 sections = 5 tree nodes on your public portfolio).</p>
-      </div>
-      <button type="button" id="addBioNodeBtn" class="btn btn-secondary btn-sm">+ Add Node Section</button>
-    </div>
-
-    <div id="bioNodesList" style="display:flex; flex-direction:column; gap:14px;">
-      <?php foreach ($bioNodesList as $nIdx => $node): ?>
-        <div class="bio-node-card" style="padding:16px; border:1px solid var(--admin-border); border-radius:12px; background:rgba(255,255,255,0.02);">
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-            <strong style="color:#c084fc; font-size:0.86rem;">Node <span data-node-index><?= str_pad((string)($nIdx + 1), 2, '0', STR_PAD_LEFT) ?></span></strong>
-            <button type="button" class="btn btn-danger btn-sm" data-remove-node>Remove Node</button>
-          </div>
-          <div class="grid-2">
-            <div class="form-group">
-              <label>Node Section Title</label>
-              <input type="text" name="node_title[]" class="form-control" placeholder="e.g. Core Focus, Research, Certifications" value="<?= e($node['title'] ?? '') ?>">
-            </div>
-            <div class="form-group">
-              <label>Right Tag / Badge (Optional)</label>
-              <input type="text" name="node_tag[]" class="form-control" placeholder="e.g. AI Engineering" value="<?= e($node['tag'] ?? '') ?>">
-            </div>
-          </div>
-          <div class="form-group" style="margin-bottom:0;">
-            <label>Bullet Items (one item per line)</label>
-            <textarea name="node_items[]" class="form-control" rows="3" placeholder="Enter one bullet point per line..."><?= e(implode("\n", is_array($node['items'] ?? null) ? $node['items'] : [])) ?></textarea>
-          </div>
-        </div>
-      <?php endforeach; ?>
-    </div>
-
-    <template id="bioNodeTemplate">
-      <div class="bio-node-card" style="padding:16px; border:1px solid var(--admin-border); border-radius:12px; background:rgba(255,255,255,0.02);">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-          <strong style="color:#c084fc; font-size:0.86rem;">Node <span data-node-index>01</span></strong>
-          <button type="button" class="btn btn-danger btn-sm" data-remove-node>Remove Node</button>
-        </div>
-        <div class="grid-2">
-          <div class="form-group">
-            <label>Node Section Title</label>
-            <input type="text" name="node_title[]" class="form-control" placeholder="e.g. Technical Strengths" value="">
-          </div>
-          <div class="form-group">
-            <label>Right Tag / Badge (Optional)</label>
-            <input type="text" name="node_tag[]" class="form-control" placeholder="e.g. Optional Tag" value="">
-          </div>
-        </div>
-        <div class="form-group" style="margin-bottom:0;">
-          <label>Bullet Items (one item per line)</label>
-          <textarea name="node_items[]" class="form-control" rows="3" placeholder="Enter one bullet point per line..."></textarea>
-        </div>
-      </div>
-    </template>
   </div>
 
   <div class="panel-card">
     <div class="panel-header">
-      <h2>About Section Photo (Drag &amp; Drop)</h2>
+      <h2>Biography Portrait Photo (Optional)</h2>
     </div>
 
     <div class="form-group">
-      <label>Profile Portrait Photo (Optional — defaults to Hero portrait if empty)</label>
+      <label>Profile Portrait Photo (defaults to Hero portrait if empty)</label>
       <input type="hidden" name="about_profile_processed" value="">
       <div class="dropzone" data-dropzone data-process-mode="remove_bg" data-subdir="profile" data-processed-target="about_profile_processed" data-bg-toggle="#aboutAutoBgToggle">
         <input type="file" name="profile_image" accept="image/*">
-        <div class="dropzone-label"><strong>Drag &amp; drop raw photo</strong> (ONNX AI preserves hair, beard &amp; shirt)</div>
+        <div class="dropzone-label"><strong>Drag &amp; drop raw photo</strong> (Auto removes background cleanly)</div>
       </div>
-      <span class="form-hint">Re-upload your original photo here for crisp ONNX background removal without erasing white shirts or beard edges.</span>
       <div class="preview-strip" data-preview>
         <?php if (!empty($about['profile_image'])): ?>
           <div class="preview-thumb"><img src="<?= e(asset_url($about['profile_image'])) ?>" alt="About Profile"></div>
@@ -250,7 +176,7 @@ require_once __DIR__ . '/includes/layout_start.php';
       <?php endif; ?>
     </div>
 
-    <button type="submit" class="btn btn-primary">Save About Section</button>
+    <button type="submit" class="btn btn-primary">Save Biography Section</button>
   </div>
 </form>
 

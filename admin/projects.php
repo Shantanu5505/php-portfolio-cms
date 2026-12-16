@@ -76,8 +76,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $id = (int)($_POST['id'] ?? 0);
     $title = trim((string)($_POST['title'] ?? ''));
     $category = trim((string)($_POST['category'] ?? 'Web Development'));
-    $overview = trim((string)($_POST['overview'] ?? ''));
     $description = trim((string)($_POST['description'] ?? ''));
+    $overview = trim((string)($_POST['overview'] ?? ''));
+    if ($overview === '' && $description !== '') {
+        $overview = mb_strimwidth(preg_replace('/\s+/', ' ', $description), 0, 145, '...');
+    }
     $technologies = trim((string)($_POST['technologies'] ?? ''));
     $githubUrl = sanitize_url($_POST['github_url'] ?? '');
     $liveUrl = sanitize_url($_POST['live_url'] ?? '');
@@ -226,13 +229,8 @@ require_once __DIR__ . '/includes/layout_start.php';
     </div>
 
     <div class="form-group">
-      <label>Short Overview</label>
-      <input type="text" name="overview" class="form-control" placeholder="One-line summary shown in project preview" value="<?= e($editProject['overview'] ?? '') ?>">
-    </div>
-
-    <div class="form-group">
-      <label>Full Description</label>
-      <textarea name="description" class="form-control" rows="4" required><?= e($editProject['description'] ?? '') ?></textarea>
+      <label>Project Description</label>
+      <textarea name="description" class="form-control" rows="4" placeholder="Describe what you built and the results..." required><?= e($editProject['description'] ?? ($editProject['overview'] ?? '')) ?></textarea>
     </div>
 
     <div class="grid-3">
@@ -261,27 +259,16 @@ require_once __DIR__ . '/includes/layout_start.php';
       </div>
     <?php endif; ?>
 
-    <div class="grid-2">
-      <div class="form-group">
-        <label>Project Thumbnail (Drag &amp; Drop)</label>
-        <div class="dropzone" data-dropzone>
-          <input type="file" name="thumbnail" accept="image/*">
-          <div class="dropzone-label"><strong>Drag &amp; drop thumbnail</strong> or click to browse</div>
-        </div>
-        <div class="preview-strip" data-preview>
-          <?php if (!empty($editProject['thumbnail'])): ?>
-            <div class="preview-thumb"><img src="<?= e(asset_url($editProject['thumbnail'])) ?>" alt="Thumbnail"></div>
-          <?php endif; ?>
-        </div>
+    <div class="form-group">
+      <label>Project Thumbnail (Drag &amp; Drop)</label>
+      <div class="dropzone" data-dropzone>
+        <input type="file" name="thumbnail" accept="image/*">
+        <div class="dropzone-label"><strong>Drag &amp; drop thumbnail</strong> or click to browse</div>
       </div>
-
-      <div class="form-group">
-        <label>Additional Screenshots (Multiple Drag &amp; Drop)</label>
-        <div class="dropzone" data-dropzone>
-          <input type="file" name="gallery[]" accept="image/*" multiple>
-          <div class="dropzone-label"><strong>Drop multiple screenshots</strong> or click to select</div>
-        </div>
-        <div class="preview-strip" data-preview></div>
+      <div class="preview-strip" data-preview>
+        <?php if (!empty($editProject['thumbnail'])): ?>
+          <div class="preview-thumb"><img src="<?= e(asset_url($editProject['thumbnail'])) ?>" alt="Thumbnail"></div>
+        <?php endif; ?>
       </div>
     </div>
 

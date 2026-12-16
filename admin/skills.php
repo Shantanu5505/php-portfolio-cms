@@ -309,28 +309,6 @@ require_once __DIR__ . '/includes/layout_start.php';
       </div>
 
       <div class="form-group">
-        <label>Skill Icon (Drag &amp; Drop)</label>
-        <input type="hidden" name="skill_icon_processed" value="">
-        <div class="dropzone" data-dropzone data-process-mode="remove_bg" data-subdir="skills" data-processed-target="skill_icon_processed" data-bg-toggle="#skillAutoBgToggle">
-          <input type="file" name="icon" accept="image/*">
-          <div class="dropzone-label"><strong>Drop icon</strong> or click to browse (PNG, SVG, WEBP)</div>
-        </div>
-        <div class="preview-strip" data-preview>
-          <?php if (!empty($editSkill['icon_path'])): ?>
-            <div class="preview-thumb"><img src="<?= e(asset_url($editSkill['icon_path'])) ?>" alt="Icon"></div>
-          <?php endif; ?>
-        </div>
-        <label class="checkbox-row" style="margin-top:8px;">
-          <input type="checkbox" id="skillAutoBgToggle" name="auto_remove_bg_skill" value="1" checked> Auto Remove Background
-        </label>
-        <?php if (!empty($editSkill['icon_path'])): ?>
-          <label class="checkbox-row" style="margin-top:6px;">
-            <input type="checkbox" name="remove_icon" value="1"> Remove current icon
-          </label>
-        <?php endif; ?>
-      </div>
-
-      <div class="form-group">
         <label class="checkbox-row">
           <input type="checkbox" name="is_active" value="1" <?= (!isset($editSkill['is_active']) || (int)$editSkill['is_active'] === 1) ? 'checked' : '' ?>>
           Visible on public portfolio

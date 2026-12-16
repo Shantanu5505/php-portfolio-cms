@@ -89,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
          WHERE id = ? AND user_id = ?'
     );
     $stmt->execute([
-        trim((string)($_POST['greeting_prefix'] ?? '')),
+        trim((string)($_POST['greeting_prefix'] ?? ($hero['greeting_prefix'] ?: "Hi, I'm"))),
         trim((string)($_POST['name'] ?? '')),
         trim((string)($_POST['tagline_prefix'] ?? ($hero['tagline_prefix'] ?? ''))),
         trim((string)($_POST['headline_before'] ?? ($hero['headline_before'] ?? ''))),
@@ -143,15 +143,9 @@ require_once __DIR__ . '/includes/layout_start.php';
       </div>
     </div>
 
-    <div class="grid-2">
-      <div class="form-group">
-        <label>Greeting Prefix</label>
-        <input type="text" name="greeting_prefix" class="form-control" value="<?= e($hero['greeting_prefix'] ?? "Hi, I'm") ?>" required>
-      </div>
-      <div class="form-group">
-        <label>Your Full Name</label>
-        <input type="text" name="name" class="form-control" value="<?= e($hero['name'] ?? '') ?>" required>
-      </div>
+    <div class="form-group">
+      <label>Your Full Name</label>
+      <input type="text" name="name" class="form-control" value="<?= e($hero['name'] ?? '') ?>" required>
     </div>
 
     <div class="form-group">
@@ -200,10 +194,6 @@ require_once __DIR__ . '/includes/layout_start.php';
             <label class="checkbox-row"><input type="checkbox" name="remove_resume" value="1"> Remove Resume</label>
           </div>
         <?php endif; ?>
-        <div style="margin-top:12px;">
-          <label>Or External Resume Link</label>
-          <input type="text" name="resume_url_text" class="form-control" placeholder="https://drive.google.com/..." value="<?= e($hero['resume_path'] ?? '') ?>">
-        </div>
       </div>
 
       <div class="form-group">

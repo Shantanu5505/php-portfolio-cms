@@ -160,37 +160,14 @@ require_once __DIR__ . '/includes/layout_start.php';
         </div>
       </div>
 
-      <div class="grid-2">
-        <div class="form-group">
-          <label>Duration</label>
-          <input type="text" name="duration" class="form-control" placeholder="e.g. Jun 2024 - Present" value="<?= e($editExp['duration'] ?? '') ?>">
-        </div>
-        <div class="form-group">
-          <label>Reference / Verification Link (Optional)</label>
-          <input type="text" name="learn_more_url" class="form-control" placeholder="https://..." value="<?= e($editExp['learn_more_url'] ?? '') ?>">
-        </div>
+      <div class="form-group">
+        <label>Duration</label>
+        <input type="text" name="duration" class="form-control" placeholder="e.g. DEC 2026 - PRESENT" value="<?= e($editExp['duration'] ?? '') ?>">
       </div>
 
       <div class="form-group">
         <label>Work Description</label>
         <textarea name="description" class="form-control" rows="4" required><?= e($editExp['description'] ?? '') ?></textarea>
-      </div>
-
-      <div class="form-group">
-        <label>Company Logo (Optional Drag &amp; Drop)</label>
-        <input type="hidden" name="exp_logo_processed" value="">
-        <div class="dropzone" data-dropzone data-process-mode="remove_bg" data-subdir="experience" data-processed-target="exp_logo_processed" data-bg-toggle="#expAutoBgToggle">
-          <input type="file" name="logo" accept="image/*">
-          <div class="dropzone-label"><strong>Drop company logo</strong> or click to browse</div>
-        </div>
-        <div class="preview-strip" data-preview>
-          <?php if (!empty($editExp['logo_path']) && $editExp['logo_path'] !== 'assets/cards/card-1.png'): ?>
-            <div class="preview-thumb"><img src="<?= e(asset_url($editExp['logo_path'])) ?>" alt="Logo"></div>
-          <?php endif; ?>
-        </div>
-        <label class="checkbox-row" style="margin-top:8px;">
-          <input type="checkbox" id="expAutoBgToggle" name="auto_remove_bg_exp" value="1" checked> Auto Remove Background
-        </label>
       </div>
 
       <div class="form-group">
